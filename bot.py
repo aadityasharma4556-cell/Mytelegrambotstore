@@ -1,12 +1,10 @@
-import os
 import random
+import json
+import os
 import qrcode
 from io import BytesIO
 from pyrogram import Client, filters
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-import psycopg2
-from flask import Flask
-from threading import Thread
 
 # ================= CONFIG =================
 API_ID = 36521853
@@ -15,74 +13,41 @@ BOT_TOKEN = "9030442014:AAEYzq9OKN_TD217KXbx5pQGx_A_l9pqwBQ"
 ADMIN_ID = 8842182370
 UPI_ID = "Adityasharma33@nyes"
 PAYEE_NAME = "Aditya"
-DATABASE_URL = os.environ.get("DATABASE_URL")
 
-# ================= FLASK SERVER (Render ke liye zaroori) =================
-web_app = Flask(__name__)
+app = Client("dice_bot_pydroid", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
 
-@web_app.route('/')
-def home(): return "Bot is running!"
+# ================= LOCAL DATABASE (JSON) =================
+DB_FILE = "users_data.json"
 
-def run_web():
-    port = int(os.environ.get("PORT", 8080))
-    web_app.run(host='0.0.0.0', port=port)
+def load_db():
+    if os.path.exists(DB_FILE):
+        with open(DB_FILE, "r") as f: return json.load(f)
+    return {}
 
-# ================= DATABASE (Solid Setup) =================
-def get_db():
-    try:
-        return psycopg2.connect(DATABASE_URL, sslmode='require')
-    except Exception as e:
-        print(f"DB Connection Error: {e}")
-        return None
-
-def init_db():
-    conn = get_db()
-    if conn:
-        try:
-            cur = conn.cursor()
-            cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance REAL DEFAULT 0, upi TEXT DEFAULT '')''')
-            conn.commit()
-            cur.close()
-            conn.close()
-        except Exception as e:
-            print(f"DB Init Error: {e}")
-
-init_db()
+def save_db(data):
+    with open(DB_FILE, "w") as f: json.dump(data, f)
 
 def get_bal(uid):
-    conn = get_db()
-    if not conn: return 0.0
-    cur = conn.cursor()
-    cur.execute("SELECT balance FROM users WHERE user_id=%s", (uid,))
-    res = cur.fetchone()
-    conn.close()
-    return res[0] if res else 0.0
+    db = load_db()
+    return db.get(str(uid), {}).get("balance", 0.0)
 
 def update_bal(uid, amt):
-    conn = get_db()
-    if not conn: return
-    cur = conn.cursor()
-    cur.execute("INSERT INTO users (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (uid,))
-    cur.execute("UPDATE users SET balance = balance + %s WHERE user_id=%s", (amt, uid))
-    conn.commit()
-    conn.close()
+    db = load_db()
+    uid_str = str(uid)
+    if uid_str not in db: db[uid_str] = {"balance": 0.0, "upi": ""}
+    db[uid_str]["balance"] += amt
+    save_db(db)
 
 def get_upi(uid):
-    conn = get_db()
-    if not conn: return ""
-    cur = conn.cursor()
-    cur.execute("SELECT upi FROM users WHERE user_id=%s", (uid,))
-    res = cur.fetchone()
-    conn.close()
-    return res[0] if res else ""
+    db = load_db()
+    return db.get(str(uid), {}).get("upi", "")
 
-# ================= BOT LOGIC =================
-app = Client("dice_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
-
+# ================= BOT =================
 @app.on_message(filters.command("start"))
 async def start(client, message):
     uid = message.from_user.id
-    update_bal(uid, 0)
+    update_bal(uid, 0) # Create user if not exists
+    
     buttons = [
         [InlineKeyboardButton("🎮 Play Dice", callback_data="play")],
         [InlineKeyboardButton("💰 Deposit", callback_data="dep"), InlineKeyboardButton("💸 Withdraw", callback_data="wd")],
@@ -143,17 +108,16 @@ async def handle_text(client, message):
     uid = message.from_user.id
     text = message.text.strip()
     
+    # UPI Set
     if "@" in text and " " not in text:
-        update_bal(uid, 0) # Create user if not exists
-        conn = get_db()
-        if conn:
-            cur = conn.cursor()
-            cur.execute("UPDATE users SET upi=%s WHERE user_id=%s", (text, uid))
-            conn.commit()
-            conn.close()
+        update_bal(uid, 0) # Ensure user exists
+        db = load_db()
+        db[str(uid)]["upi"] = text
+        save_db(db)
         await message.reply_text(f"✅ UPI set: `{text}`")
         return
 
+    # Deposit UTR
     if text.isdigit() and len(text) >= 10:
         buttons = [[InlineKeyboardButton("✅ Approve ₹100", callback_data=f"ok_{uid}"), InlineKeyboardButton("❌ Reject", callback_data=f"no_{uid}")]]
         await client.send_message(ADMIN_ID, f"💰 **DEPOSIT**\nUser: `{uid}`\nUTR: `{text}`", reply_markup=InlineKeyboardMarkup(buttons))
@@ -173,8 +137,6 @@ async def admin_action(client, query):
         await client.send_message(target, "❌ Deposit reject.")
         await query.message.edit_text("❌ Rejected!")
 
-# ================= FINAL START (No Asyncio Errors) =================
-if __name__ == "__main__":
-    Thread(target=run_web).start()
-    print("Bot Start Ho Raha Hai...")
-    app.run()
+# ================= RUN =================
+print("Bot Start Ho Raha Hai...")
+app.run()
