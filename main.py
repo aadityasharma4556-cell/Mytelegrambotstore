@@ -12,13 +12,13 @@ from threading import Thread
 # ================= CONFIG =================
 API_ID = 36521853
 API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0"
-BOT_TOKEN = "9068348480:AAHXSY0spKToPR8HQWTca2u3X3_oMtpKnMk"
+BOT_TOKEN = "9030442014:AAEYzq9OKN_TD217KXbx5pQGx_A_l9pqwBQ" # Yahan naya token daalna
 ADMIN_ID = 8842182370
 UPI_ID = "Adityasharma33@nyes"
 PAYEE_NAME = "Aditya"
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
-# ================= FLASK SERVER (Render ke liye zaroori) =================
+# ================= FLASK SERVER =================
 web_app = Flask(__name__)
 
 @web_app.route('/')
@@ -28,12 +28,11 @@ def run_web():
     port = int(os.environ.get("PORT", 8080))
     web_app.run(host='0.0.0.0', port=port)
 
-# ================= DATABASE SETUP =================
+# ================= DATABASE =================
 def get_db():
     try:
-        # Agar URL nahi mila toh error print karega
         if not DATABASE_URL:
-            print("ERROR: DATABASE_URL is not set in Environment Variables!")
+            print("ERROR: DATABASE_URL is missing!")
             return None
         return psycopg2.connect(DATABASE_URL, sslmode='require')
     except Exception as e:
@@ -92,6 +91,7 @@ def set_upi(uid, upi):
     conn.close()
 
 # ================= BOT LOGIC =================
+# in_memory=True lagana zaroori hai
 app = Client("dice_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
 
 def main_menu(uid):
@@ -195,16 +195,22 @@ async def admin_action(client, query):
         await client.send_message(target, "❌ Withdraw reject. Balance safe hai.")
         await query.message.edit_text("❌ Withdraw Rejected!")
 
-# ================= FINAL START (ASYNCIO FIX) =================
+# ================= FINAL START (DEBUG + ASYNCIO FIX) =================
 if __name__ == "__main__":
     Thread(target=run_web, daemon=True).start()
     print("Web server started...")
+    
     print("Bot Start Ho Raha Hai...")
     
+    # Asyncio loop fix
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     
+    print("Telegram se connect ho raha hai...")
+    
     try:
+        # Bot start
         app.run()
+        print("Bot connected successfully!")
     except Exception as e:
         print(f"Bot crash error: {e}")
