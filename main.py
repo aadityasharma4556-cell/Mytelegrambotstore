@@ -18,7 +18,7 @@ UPI_ID = "Adityasharma33@nyes"
 PAYEE_NAME = "Aditya"
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
-# ================= FLASK SERVER =================
+# ================= FLASK (Render ke liye zaroori hai, ise mat hatao) =================
 web_app = Flask(__name__)
 
 @web_app.route('/')
@@ -87,8 +87,7 @@ def set_upi(uid, upi):
     conn.close()
 
 # ================= BOT LOGIC =================
-# in_memory=True lagana zaroori hai taaki server par session file na bane
-app = Client("dice_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
+app = Client("dice_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
 
 def main_menu(uid):
     bal = get_bal(uid)
@@ -191,18 +190,17 @@ async def admin_action(client, query):
         await client.send_message(target, "❌ Withdraw reject. Balance safe hai.")
         await query.message.edit_text("❌ Withdraw Rejected!")
 
-# ================= FINAL START (NO ERROR) =================
+# ================= FINAL START (ASYNCIO V2 FIX) =================
 if __name__ == "__main__":
-    # 1. Flask server ko background mein chalu karein (Render ke liye)
+    # Flask ko background thread mein chalu karein
     Thread(target=run_web, daemon=True).start()
-    print("Web server is running...")
-    
-    # 2. Pyrogram ko ek naye Event Loop mein chalayein taaki crash na ho
     print("Bot Start Ho Raha Hai...")
+    
+    # Pyrogram ke naye version ke liye event loop set karna zaroori hai
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     
     try:
         app.run()
     except Exception as e:
-        print(f"Error aaya: {e}")
+        print(f"Error: {e}")
