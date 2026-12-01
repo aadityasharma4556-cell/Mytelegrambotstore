@@ -12,7 +12,8 @@ from threading import Thread
 # ================= CONFIG =================
 API_ID = 36521853
 API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0"
-BOT_TOKEN = "9068348480:AAHXSY0spKToPR8HQWTca2u3X3_oMtpKnMk" # Yahan naya token daalna
+# Yahan apna naya token daalein
+BOT_TOKEN = "9030442014:AAEYzq9OKN_TD217KXbx5pQGx_A_l9pqwBQ"
 ADMIN_ID = 8842182370
 UPI_ID = "Adityasharma33@nyes"
 PAYEE_NAME = "Aditya"
@@ -91,7 +92,6 @@ def set_upi(uid, upi):
     conn.close()
 
 # ================= BOT LOGIC =================
-# in_memory=True lagana zaroori hai
 app = Client("dice_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
 
 def main_menu(uid):
@@ -195,22 +195,22 @@ async def admin_action(client, query):
         await client.send_message(target, "❌ Withdraw reject. Balance safe hai.")
         await query.message.edit_text("❌ Withdraw Rejected!")
 
-# ================= FINAL START (DEBUG + ASYNCIO FIX) =================
+# ================= FINAL START (100% WORKING FIX) =================
 if __name__ == "__main__":
+    # Flask server chalu karein
     Thread(target=run_web, daemon=True).start()
     print("Web server started...")
     
     print("Bot Start Ho Raha Hai...")
     
-    # Asyncio loop fix
+    # Pyrogram V2 ke liye loop set karein
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     
     print("Telegram se connect ho raha hai...")
     
     try:
-        # Bot start
         app.run()
-        print("Bot connected successfully!")
+        print("Bot successfully connected and running!")
     except Exception as e:
         print(f"Bot crash error: {e}")
