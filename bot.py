@@ -7,7 +7,6 @@ from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 import psycopg2
 from flask import Flask
 from threading import Thread
-import asyncio
 
 # ================= CONFIG =================
 API_ID = 36521853
@@ -18,7 +17,7 @@ UPI_ID = "Adityasharma33@nyes"
 PAYEE_NAME = "Aditya"
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
-# ================= FLASK SERVER =================
+# ================= FLASK SERVER (Render ke liye zaroori) =================
 web_app = Flask(__name__)
 
 @web_app.route('/')
@@ -28,41 +27,56 @@ def run_web():
     port = int(os.environ.get("PORT", 8080))
     web_app.run(host='0.0.0.0', port=port)
 
-# ================= DATABASE =================
+# ================= DATABASE (Solid Setup) =================
 def get_db():
-    return psycopg2.connect(DATABASE_URL, sslmode='require')
+    try:
+        return psycopg2.connect(DATABASE_URL, sslmode='require')
+    except Exception as e:
+        print(f"DB Connection Error: {e}")
+        return None
 
 def init_db():
-    try:
-        conn = get_db()
-        cur = conn.cursor()
-        cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance REAL DEFAULT 0, upi TEXT DEFAULT '')''')
-        conn.commit()
-        cur.close()
-        conn.close()
-    except: pass
+    conn = get_db()
+    if conn:
+        try:
+            cur = conn.cursor()
+            cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance REAL DEFAULT 0, upi TEXT DEFAULT '')''')
+            conn.commit()
+            cur.close()
+            conn.close()
+        except Exception as e:
+            print(f"DB Init Error: {e}")
 
 init_db()
 
 def get_bal(uid):
-    conn = get_db(); cur = conn.cursor()
+    conn = get_db()
+    if not conn: return 0.0
+    cur = conn.cursor()
     cur.execute("SELECT balance FROM users WHERE user_id=%s", (uid,))
-    res = cur.fetchone(); conn.close()
+    res = cur.fetchone()
+    conn.close()
     return res[0] if res else 0.0
 
 def update_bal(uid, amt):
-    conn = get_db(); cur = conn.cursor()
+    conn = get_db()
+    if not conn: return
+    cur = conn.cursor()
     cur.execute("INSERT INTO users (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (uid,))
     cur.execute("UPDATE users SET balance = balance + %s WHERE user_id=%s", (amt, uid))
-    conn.commit(); conn.close()
+    conn.commit()
+    conn.close()
 
 def get_upi(uid):
-    conn = get_db(); cur = conn.cursor()
+    conn = get_db()
+    if not conn: return ""
+    cur = conn.cursor()
     cur.execute("SELECT upi FROM users WHERE user_id=%s", (uid,))
-    res = cur.fetchone(); conn.close()
+    res = cur.fetchone()
+    conn.close()
     return res[0] if res else ""
 
-# ================= BOT =================
+# ================= BOT LOGIC =================
 app = Client("dice_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
 
 @app.on_message(filters.command("start"))
@@ -130,10 +144,13 @@ async def handle_text(client, message):
     text = message.text.strip()
     
     if "@" in text and " " not in text:
-        conn = get_db(); cur = conn.cursor()
-        cur.execute("INSERT INTO users (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (uid,))
-        cur.execute("UPDATE users SET upi=%s WHERE user_id=%s", (text, uid))
-        conn.commit(); conn.close()
+        update_bal(uid, 0) # Create user if not exists
+        conn = get_db()
+        if conn:
+            cur = conn.cursor()
+            cur.execute("UPDATE users SET upi=%s WHERE user_id=%s", (text, uid))
+            conn.commit()
+            conn.close()
         await message.reply_text(f"✅ UPI set: `{text}`")
         return
 
@@ -156,21 +173,8 @@ async def admin_action(client, query):
         await client.send_message(target, "❌ Deposit reject.")
         await query.message.edit_text("❌ Rejected!")
 
-# ================= START APP (FIXED ASYNCIO) =================
-# Ye function Pyrogram ko naye tarike se start karta hai taaki Render par crash na ho
-def start_bot():
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-    
-    loop.run_until_complete(app.start())
-    print("Bot Start Ho Raha Hai...")
-    
-    from pyrogram import idle
-    loop.run_until_complete(idle())
-
+# ================= FINAL START (No Asyncio Errors) =================
 if __name__ == "__main__":
-    # Flask server ko alag thread mein start karein
     Thread(target=run_web).start()
-    
-    # Bot ko asyncio loop ke sath start karein
-    start_bot()
+    print("Bot Start Ho Raha Hai...")
+    app.run()
