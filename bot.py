@@ -7,6 +7,7 @@ from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 import psycopg2
 from flask import Flask
 from threading import Thread
+import asyncio
 
 # ================= CONFIG =================
 API_ID = 36521853
@@ -17,7 +18,7 @@ UPI_ID = "Adityasharma33@nyes"
 PAYEE_NAME = "Aditya"
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
-# ================= FLASK SERVER (Render ke liye) =================
+# ================= FLASK SERVER =================
 web_app = Flask(__name__)
 
 @web_app.route('/')
@@ -155,8 +156,21 @@ async def admin_action(client, query):
         await client.send_message(target, "❌ Deposit reject.")
         await query.message.edit_text("❌ Rejected!")
 
-# ================= NO ERROR START =================
-if __name__ == "__main__":
-    Thread(target=run_web).start()
+# ================= START APP (FIXED ASYNCIO) =================
+# Ye function Pyrogram ko naye tarike se start karta hai taaki Render par crash na ho
+def start_bot():
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    
+    loop.run_until_complete(app.start())
     print("Bot Start Ho Raha Hai...")
-    app.run() # Normal run, no asyncio errors
+    
+    from pyrogram import idle
+    loop.run_until_complete(idle())
+
+if __name__ == "__main__":
+    # Flask server ko alag thread mein start karein
+    Thread(target=run_web).start()
+    
+    # Bot ko asyncio loop ke sath start karein
+    start_bot()
