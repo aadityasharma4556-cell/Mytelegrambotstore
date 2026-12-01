@@ -12,7 +12,7 @@ from threading import Thread
 # ================= CONFIG =================
 API_ID = 36521853
 API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0"
-BOT_TOKEN = "9030442014:AAEYzq9OKN_TD217KXbx5pQGx_A_l9pqwBQ"
+BOT_TOKEN = "9068348480:AAHXSY0spKToPR8HQWTca2u3X3_oMtpKnMk"
 ADMIN_ID = 8842182370
 UPI_ID = "Adityasharma33@nyes"
 PAYEE_NAME = "Aditya"
