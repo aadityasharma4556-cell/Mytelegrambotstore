@@ -18,7 +18,7 @@ UPI_ID = "Adityasharma33@nyes"
 PAYEE_NAME = "Aditya"
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
-# ================= FLASK (Render ke liye zaroori hai, ise mat hatao) =================
+# ================= FLASK SERVER (Render ke liye zaroori) =================
 web_app = Flask(__name__)
 
 @web_app.route('/')
@@ -28,9 +28,13 @@ def run_web():
     port = int(os.environ.get("PORT", 8080))
     web_app.run(host='0.0.0.0', port=port)
 
-# ================= DATABASE =================
+# ================= DATABASE SETUP =================
 def get_db():
     try:
+        # Agar URL nahi mila toh error print karega
+        if not DATABASE_URL:
+            print("ERROR: DATABASE_URL is not set in Environment Variables!")
+            return None
         return psycopg2.connect(DATABASE_URL, sslmode='require')
     except Exception as e:
         print(f"DB Connection Error: {e}")
@@ -45,6 +49,7 @@ def init_db():
             conn.commit()
             cur.close()
             conn.close()
+            print("Database initialized successfully.")
         except Exception as e:
             print(f"DB Init Error: {e}")
 
@@ -87,7 +92,7 @@ def set_upi(uid, upi):
     conn.close()
 
 # ================= BOT LOGIC =================
-app = Client("dice_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
+app = Client("dice_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
 
 def main_menu(uid):
     bal = get_bal(uid)
@@ -190,17 +195,16 @@ async def admin_action(client, query):
         await client.send_message(target, "❌ Withdraw reject. Balance safe hai.")
         await query.message.edit_text("❌ Withdraw Rejected!")
 
-# ================= FINAL START (ASYNCIO V2 FIX) =================
+# ================= FINAL START (ASYNCIO FIX) =================
 if __name__ == "__main__":
-    # Flask ko background thread mein chalu karein
     Thread(target=run_web, daemon=True).start()
+    print("Web server started...")
     print("Bot Start Ho Raha Hai...")
     
-    # Pyrogram ke naye version ke liye event loop set karna zaroori hai
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     
     try:
         app.run()
     except Exception as e:
-        print(f"Error: {e}")
+        print(f"Bot crash error: {e}")
