@@ -1,6 +1,7 @@
 import os
 import random
 import qrcode
+import asyncio
 from io import BytesIO
 from pyrogram import Client, filters
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
@@ -16,7 +17,6 @@ ADMIN_ID = 8842182370
 UPI_ID = "Adityasharma33@nyes"
 PAYEE_NAME = "Aditya"
 
-# Render par yeh Environment Variable se aayega
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
 # ================= FLASK SERVER (Render ke liye zaroori) =================
@@ -191,8 +191,22 @@ async def admin_action(client, query):
         await client.send_message(target, "❌ Withdraw reject. Balance safe hai.")
         await query.message.edit_text("❌ Withdraw Rejected!")
 
-# ================= FINAL START =================
+# ================= FINAL START (FIXED) =================
 if __name__ == "__main__":
-    Thread(target=run_web).start()
+    # Flask server ko background thread mein chalayein
+    Thread(target=run_web, daemon=True).start()
+    
     print("Bot Start Ho Raha Hai...")
-    app.run()
+    
+    # Event loop ko reset karein taaki Pyrogram crash na ho
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+    
+    # Bot run karein
+    try:
+        app.run()
+    except Exception as e:
+        print(f"Bot crashed: {e}")
