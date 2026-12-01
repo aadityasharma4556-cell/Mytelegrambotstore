@@ -1,126 +1,254 @@
-import asyncio
-from aiogram import Bot, Dispatcher, types, F
-from aiogram.filters import Command
-from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-from telethon import TelegramClient
-from telethon.sessions import StringSession
-from flask import Flask
-import threading
 import os
+import random
+import qrcode
+from io import BytesIO
+from pyrogram import Client, filters
+from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+import psycopg2
+from flask import Flask
+from threading import Thread
+import asyncio
 
 # ================= CONFIGURATION =================
-BOT_TOKEN = "9165058570:AAFxCPAFVSzEXhKJ1aEPR4tLOINu80oGOvY"
-ADMIN_ID = 8909356328
+API_ID = 36521853
+API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0"
+BOT_TOKEN = "9030442014:AAEYzq9OKN_TD217KXbx5pQGx_A_l9pqwBQ"
+ADMIN_ID = 8842182370
+UPI_ID = "Adityasharma33@nyes"
+PAYEE_NAME = "Aditya Sharma"
+DATABASE_URL = os.environ.get("DATABASE_URL")
 
-API_ID = 36521853 
-API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0" 
+# ================= FLASK WEB SERVER =================
+web_app = Flask(__name__)
 
-# Aapki 3 IDs ki String Sessions
-ACCOUNTS = {
-    "AADITYA": "1BVtsOLBu5bcYDogmakYZ1GukIOOTQ_hLPSfk3b6ZyyYatJIJ9dFTaHLeiME7m9Ky34jki_54YjyWTJgs1XQ2AEYZwZgp3PUO51c4_gUP34Vq17YBDWL2ECHNaEfeF0ozFUm-963I2-AokFvbMC7Qm0SrdJLopoQVqjXn_Te9cgQqxxT27lIP0hyV6i1402q-w2-1EsAZs2pur45qxfB-3kdtt10SK0gClkehT5aFNmNkw73OWBF68_1mYRhN3qsBx6V1k_6s_dvGHcy_uOPU5DwVKIiZXArfSiM3qoTBFFMNKIEO0NCyQ8bpIPKnnwFgEEkF-24bai_Q7dLW6CxcVKr_IpS9U=",
-    
-    "PATEL": "1BVtsOLCBuOH8kxfU3sQM9VuRZjxUqyhGLtbScy5fg5LmnNwTXwmqYSUqP1AvHJRJe2BfW1nZRJ13tV1jmar3bswrO1lFh3R05RrnNGoaS1UpCkoofo-Cbsfb0ySJT90lVQ_aP1nfBaujGB1ZfcLuw3FsRF25m0CRmoXVia5SyX41tSx4YtFv3UDG06xwyWHMIrmTVmMzyMvrEJePG8xQRnUvOFsv0P0egkfRr9r5G6S9DmLp3nFK278y2vas7aJeRl0xpw_kFcNINto1ijBLCKtIBwr2J4_aU2_ZR9FyeAAaA6G9e_tws4MHQKG_h450pFjU3PVai8kf1qMKaJpF9paDZCxePR0yQ=",
-    
-    "HARSHA": "1BVtsOLCBu2Q9k7e5m7Wba7TNFmnBX-WAci_6N2YcsgzT_kLxVL1NWP1oGRU3KApr1RWM2S_WBwCLzN_P1qO7qOS3waPCSP3Wu-0lpVF_3HFGKlXtdJJ817w3SSTdD618KPG7KX512xULKab1WvYA4_hr_y5xEiU54HCVBCXOgAhzPyhqquBin_1UNm70z8PecLU20Sro_9R6AW5UMFztjYU3PFhswEYaxon5ngc168wzA4CTqLo18iKG1y2gmbn5Evg2MJbGHshxUTGZkOg824VkuoR2zI3wpI8f0HR7MX37j23HiCVT12HoGH8iVm3foq3QQ-FA89b3pux1aJrNjbaJyJlc="
-}
-# =================================================
+@web_app.route('/')
+def home():
+    return "Bot is running!"
 
-app = Flask(__name__)
-@app.route('/')
-def home(): return "Multi-Session Userbot Running!"
+def run_web():
+    port = int(os.environ.get("PORT", 8080))
+    web_app.run(host='0.0.0.0', port=port)
 
-def run_flask():
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port)
+# ================= DATABASE SETUP =================
+def get_db():
+    return psycopg2.connect(DATABASE_URL, sslmode='require')
 
-bot = Bot(token=BOT_TOKEN)
-dp = Dispatcher()
-
-user_data = {}
-
-def get_target_menu():
-    kb = [
-        [InlineKeyboardButton(text="📩 Send to DMs (Personal)", callback_data="target_dm")],
-        [InlineKeyboardButton(text="👥 Send to Groups", callback_data="target_group")]
-    ]
-    return InlineKeyboardMarkup(inline_keyboard=kb)
-
-@dp.message(Command("start"))
-async def start_cmd(message: types.Message):
-    if message.from_user.id != ADMIN_ID: return
-    await message.answer("🚀 **Multi-Account Userbot**\n\nKahan message bhejna hai? Niche select karein:", reply_markup=get_target_menu())
-
-@dp.callback_query(F.data.startswith("target_"))
-async def select_target(call: types.CallbackQuery):
-    if call.from_user.id != ADMIN_ID: return
-    
-    target_type = call.data.split("_")[1]
-    user_data[call.from_user.id] = {"target": target_type}
-    
-    await call.message.edit_text(f"📍 Target: **{target_type.upper()}**\n\nAb apna message type karein:")
-
-@dp.message(F.text & ~F.text.startswith('/'))
-async def get_message(message: types.Message):
-    if message.from_user.id != ADMIN_ID: return
-    
-    data = user_data.get(message.from_user.id)
-    if not data or "target" not in data:
-        await message.answer("❌ Pehle /start dabakar DM ya Group select karein.")
-        return
-    
-    data["text"] = message.text
-    
-    kb = []
-    for name in ACCOUNTS.keys():
-        kb.append([InlineKeyboardButton(text=f"User: {name}", callback_data=f"acc_{name}")])
-    
-    await message.answer(f"✅ Message saved for **{data['target'].upper()}**!\n\nAb select karein kis ID se bhejna hai:", reply_markup=InlineKeyboardMarkup(inline_keyboard=kb), parse_mode="Markdown")
-
-@dp.callback_query(F.data.startswith("acc_"))
-async def send_from_account(call: types.CallbackQuery):
-    if call.from_user.id != ADMIN_ID: return
-    
-    account_name = call.data.split("_")[1]
-    data = user_data.get(call.from_user.id)
-    
-    if not data or "text" not in data or "target" not in data:
-        await call.answer("❌ Data missing! Pehle message type karein.", show_alert=True)
-        return
-        
-    msg_text = data["text"]
-    target_type = data["target"]
-    
-    await call.message.edit_text(f"⏳ **{account_name}** se **{target_type.upper()}** mein bheja ja raha hai...")
-    
+def init_db():
     try:
-        session_str = ACCOUNTS[account_name].strip()
-        client = TelegramClient(StringSession(session_str), int(API_ID), API_HASH)
-        await client.start()
-        
-        dialogs = await client.get_dialogs()
-        
-        if target_type == "dm":
-            chats = [d.entity.id for d in dialogs if d.is_user]
-        else:
-            chats = [d.entity.id for d in dialogs if d.is_group]
-
-        success = 0
-        for chat_id in chats:
-            try:
-                await client.send_message(chat_id, msg_text)
-                success += 1
-                await asyncio.sleep(1.5)
-            except: pass
-        
-        await client.disconnect()
-        await call.message.edit_text(f"✅ **Success!**\n\n{account_name} se {success} {target_type.upper()} mein message chala gaya.")
+        conn = get_db()
+        cur = conn.cursor()
+        cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance REAL DEFAULT 0, upi TEXT DEFAULT '', is_admin BOOLEAN DEFAULT FALSE)''')
+        cur.execute('''CREATE TABLE IF NOT EXISTS channels (channel_id BIGINT PRIMARY KEY, invite_link TEXT)''')
+        conn.commit()
+        cur.close()
+        conn.close()
     except Exception as e:
-        await call.message.edit_text(f"❌ Error: {str(e)}")
+        print(f"DB Error: {e}")
 
-async def main():
-    print("FINAL USERBOT IS RUNNING...")
-    await dp.start_polling(bot)
+init_db()
+
+def get_balance(user_id):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT balance FROM users WHERE user_id=%s", (user_id,))
+    res = cur.fetchone()
+    conn.close()
+    return res[0] if res else 0.0
+
+def update_balance(user_id, amount):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("INSERT INTO users (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (user_id,))
+    cur.execute("UPDATE users SET balance = balance + %s WHERE user_id=%s", (amount, user_id))
+    conn.commit()
+    conn.close()
+
+def get_upi(user_id):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT upi FROM users WHERE user_id=%s", (user_id,))
+    res = cur.fetchone()
+    conn.close()
+    return res[0] if res else ""
+
+def is_admin(user_id):
+    if user_id == ADMIN_ID: return True
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT is_admin FROM users WHERE user_id=%s", (user_id,))
+    res = cur.fetchone()
+    conn.close()
+    return res[0] if res else False
+
+def make_admin(user_id):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("INSERT INTO users (user_id, is_admin) VALUES (%s, TRUE) ON CONFLICT (user_id) DO UPDATE SET is_admin = TRUE", (user_id,))
+    conn.commit()
+    conn.close()
+
+# ================= BOT LOGIC =================
+app = Client("dice_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
+
+async def check_join(client, message):
+    user_id = message.from_user.id
+    if is_admin(user_id): return True
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT channel_id, invite_link FROM channels")
+    channels = cur.fetchall()
+    conn.close()
+    
+    if not channels: return True
+    for ch_id, link in channels:
+        try:
+            member = await client.get_chat_member(ch_id, user_id)
+            if member.status in ["left", "kicked"]:
+                buttons = [[InlineKeyboardButton("Join Channel", url=link)], [InlineKeyboardButton("✅ Verify", callback_data="verify")]]
+                await message.reply_text("⚠️ Pehle channel join karein!", reply_markup=InlineKeyboardMarkup(buttons))
+                return False
+        except: pass
+    return True
+
+@app.on_message(filters.command("start"))
+async def start(client, message):
+    if not await check_join(client, message): return
+    user_id = message.from_user.id
+    update_balance(user_id, 0)
+    
+    text = f"🎲 **Dice Game Bot**\n\n💰 Balance: ₹{get_balance(user_id)}\n\nOption chunein:"
+    buttons = [
+        [InlineKeyboardButton("🎮 Play Dice", callback_data="play")],
+        [InlineKeyboardButton("💰 Deposit", callback_data="deposit"), InlineKeyboardButton("💸 Withdraw", callback_data="withdraw")],
+        [InlineKeyboardButton("👤 Profile", callback_data="profile")]
+    ]
+    await message.reply_text(text, reply_markup=InlineKeyboardMarkup(buttons))
+
+@app.on_message(filters.command("admin"))
+async def admin_panel(client, message):
+    if not is_admin(message.from_user.id): return
+    buttons = [
+        [InlineKeyboardButton("📢 Add Channel", callback_data="admin_add_ch")],
+        [InlineKeyboardButton("👑 Make Admin", callback_data="admin_make_admin")]
+    ]
+    await message.reply_text("👑 **Admin Panel**", reply_markup=InlineKeyboardMarkup(buttons))
+
+@app.on_message(filters.command("tip"))
+async def tip_command(client, message):
+    try:
+        args = message.text.split()
+        if len(args) < 3:
+            await message.reply_text("❌ `/tip amount user_id`")
+            return
+        amount = float(args[1])
+        target_id = int(args[2])
+        sender_id = message.from_user.id
+        if amount < 1 or sender_id == target_id or get_balance(sender_id) < amount:
+            await message.reply_text("❌ Invalid amount or insufficient balance.")
+            return
+        update_balance(sender_id, -amount)
+        update_balance(target_id, amount)
+        await message.reply_text(f"✅ Aapne `{target_id}` ko ₹{amount} tip diye!")
+        try: await client.send_message(target_id, f"🎁 Aapko `{sender_id}` se ₹{amount} ka tip mila!")
+        except: pass
+    except: await message.reply_text("❌ Galat format.")
+
+@app.on_callback_query()
+async def callbacks(client, query):
+    user_id = query.from_user.id
+    data = query.data
+    balance = get_balance(user_id)
+
+    if data == "verify":
+        if await check_join(client, query): await query.message.edit_text("✅ Done! Ab /start dabayein.")
+        return
+
+    if data == "admin_add_ch": await query.message.edit_text("Channel ID bhejein (-100...):"); return
+    if data == "admin_make_admin": await query.message.edit_text("User ID bhejein:"); return
+    
+    if data == "play":
+        buttons = [[InlineKeyboardButton("🔴 Small (1-3)", callback_data="small"), InlineKeyboardButton("🟢 Big (4-6)", callback_data="big")], [InlineKeyboardButton("🔙 Back", callback_data="back")]]
+        await query.message.edit_text("Bet ₹5 hai:", reply_markup=InlineKeyboardMarkup(buttons))
+    elif data in ["small", "big"]:
+        if balance < 5: await query.answer("❌ Min ₹5 bet!", show_alert=True); return
+        dice = random.randint(1, 6)
+        result = "small" if dice <= 3 else "big"
+        if data == result:
+            update_balance(user_id, 5)
+            msg = f"🎲 Dice: {dice}\n🎉 Jeete! ₹5 add."
+        else:
+            update_balance(user_id, -5)
+            msg = f"🎲 Dice: {dice}\n❌ Hare! ₹5 kate."
+        await query.message.edit_text(msg, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]]))
+    elif data == "back":
+        text = f"🎲 **Main Menu**\n\n💰 Balance: ₹{balance}"
+        buttons = [[InlineKeyboardButton("🎮 Play Dice", callback_data="play")], [InlineKeyboardButton("💰 Deposit", callback_data="deposit"), InlineKeyboardButton("💸 Withdraw", callback_data="withdraw")], [InlineKeyboardButton("👤 Profile", callback_data="profile")]]
+        await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup(buttons))
+    elif data == "profile":
+        await query.message.edit_text(f"👤 **Profile**\nBalance: ₹{balance}\nUPI: `{get_upi(user_id)}`", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]]))
+    elif data == "deposit":
+        qr = qrcode.make(f"upi://pay?pa={UPI_ID}&pn={PAYEE_NAME}&cu=INR")
+        bio = BytesIO(); bio.name = 'qr.png'; qr.save(bio, 'PNG'); bio.seek(0)
+        await query.message.delete()
+        await client.send_photo(query.message.chat.id, photo=bio, caption=f"💰 **Deposit**\nQR scan karein ya UPI: `{UPI_ID}`\n\nUTR (12 digit) bhejein.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]]))
+    elif data == "withdraw":
+        if balance < 100: await query.answer("❌ Min ₹100!", show_alert=True); return
+        upi = get_upi(user_id)
+        if not upi: await query.message.edit_text("⚠️ Pehle UPI set karein (chat mein type karein)."); return
+        update_balance(user_id, -balance)
+        await client.send_message(ADMIN_ID, f"🚨 **WITHDRAW**\nUser: `{user_id}`\nAmt: ₹{balance}\nUPI: `{upi}`")
+        await query.message.edit_text(f"✅ Request aaya. ₹{balance} bheja jayega.")
+
+@app.on_message(filters.text & ~filters.command(["start", "admin", "tip"]))
+async def handle_text(client, message):
+    user_id = message.from_user.id
+    text = message.text.strip()
+    
+    if is_admin(user_id) and text.startswith("-100"):
+        try:
+            link = await client.create_chat_invite_link(int(text))
+            conn = get_db(); cur = conn.cursor()
+            cur.execute("INSERT INTO channels (channel_id, invite_link) VALUES (%s, %s) ON CONFLICT (channel_id) DO UPDATE SET invite_link = %s", (int(text), link.invite_link, link.invite_link))
+            conn.commit(); conn.close()
+            await message.reply_text("✅ Channel Added!")
+        except Exception as e: await message.reply_text(f"Error: {e}")
+        return
+    if is_admin(user_id) and text.isdigit() and len(text) < 12:
+        make_admin(int(text))
+        await message.reply_text(f"✅ User `{text}` ab Admin hai!")
+        return
+    if "@" in text and " " not in text:
+        conn = get_db(); cur = conn.cursor()
+        cur.execute("INSERT INTO users (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (user_id,))
+        cur.execute("UPDATE users SET upi=%s WHERE user_id=%s", (text, user_id))
+        conn.commit(); conn.close()
+        await message.reply_text(f"✅ UPI set: `{text}`")
+        return
+    if text.isdigit() and len(text) >= 10:
+        buttons = [[InlineKeyboardButton("✅ Approve ₹100", callback_data=f"ok_{user_id}"), InlineKeyboardButton("❌ Reject", callback_data=f"no_{user_id}")]]
+        await client.send_message(ADMIN_ID, f"💰 **DEPOSIT**\nUser: `{user_id}`\nUTR: `{text}`", reply_markup=InlineKeyboardMarkup(buttons))
+        await message.reply_text("⏳ Admin ko bhej diya.")
+        return
+
+@app.on_callback_query(filters.regex(r"^(ok|no)_"))
+async def admin_action(client, query):
+    if not is_admin(query.from_user.id): return
+    action, target_user = query.data.split("_")
+    target_user = int(target_user)
+    if action == "ok":
+        update_balance(target_user, 100)
+        await client.send_message(target_user, "✅ Deposit approve! ₹100 add hue.")
+        await query.message.edit_text("✅ Approved!")
+    else:
+        await client.send_message(target_user, "❌ Deposit reject.")
+        await query.message.edit_text("❌ Rejected!")
+
+# ================= START APP (FIXED) =================
+def start_bot():
+    asyncio.set_event_loop(asyncio.new_event_loop())
+    app.run()
 
 if __name__ == "__main__":
-    threading.Thread(target=run_flask, daemon=True).start()
-    asyncio.run(main())
+    Thread(target=run_web).start()
+    print("Bot Start Ho Raha Hai...")
+    Thread(target=start_bot).start()
