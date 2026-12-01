@@ -16,7 +16,6 @@ BOT_TOKEN = "9030442014:AAEYzq9OKN_TD217KXbx5pQGx_A_l9pqwBQ"
 ADMIN_ID = 8842182370
 UPI_ID = "Adityasharma33@nyes"
 PAYEE_NAME = "Aditya"
-
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
 # ================= FLASK SERVER =================
@@ -88,7 +87,7 @@ def set_upi(uid, upi):
     conn.close()
 
 # ================= BOT LOGIC =================
-# Pyrogram client start karte waqt in_memory=True dena zaroori hai taaki session file na bane
+# in_memory=True lagana zaroori hai taaki session file na bane
 app = Client("dice_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
 
 def main_menu(uid):
@@ -192,22 +191,18 @@ async def admin_action(client, query):
         await client.send_message(target, "❌ Withdraw reject. Balance safe hai.")
         await query.message.edit_text("❌ Withdraw Rejected!")
 
-# ================= FINAL START (100% FIX) =================
+# ================= MAIN RUN (ASYNCIO FINAL FIX) =================
 if __name__ == "__main__":
-    # Flask server ko background thread mein chalayein
+    # Flask background mein chalega
     Thread(target=run_web, daemon=True).start()
-    
     print("Bot Start Ho Raha Hai...")
     
-    # Flask aur Pyrogram ke event loop ko alag karne ke liye naya loop banayein
-    try:
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-    except Exception as e:
-        print(f"Loop Error: {e}")
+    # Asyncio ka naya loop banayenge
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
     
-    # Ab bot run karein
     try:
+        # Ye line Pyrogram ko force karegi ki wo is naye loop mein chale
         app.run()
     except Exception as e:
-        print(f"Bot crashed: {e}")
+        print(f"Error: {e}")
