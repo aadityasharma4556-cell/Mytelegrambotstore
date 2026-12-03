@@ -2,5 +2,3 @@ pyrogram
 tgcrypto
 psycopg2-binary
 flask
-qrcode
-pillow
