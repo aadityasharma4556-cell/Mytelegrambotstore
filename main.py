@@ -1,29 +1,29 @@
 import os
 import random
-import qrcode
-import asyncio
-from io import BytesIO
 from pyrogram import Client, filters
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 import psycopg2
 from flask import Flask
 from threading import Thread
 
-# ================= CONFIG =================
+# ================= CONFIG (SAB KUCH BHARA HUA HAI) =================
 API_ID = 36521853
 API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0"
-# Yahan apna naya token daalein
-BOT_TOKEN = "9030442014:AAEYzq9OKN_TD217KXbx5pQGx_A_l9pqwBQ"
-ADMIN_ID = 8842182370
-UPI_ID = "Adityasharma33@nyes"
-PAYEE_NAME = "Aditya"
-DATABASE_URL = os.environ.get("DATABASE_URL")
 
-# ================= FLASK SERVER =================
+# Aapka Naya Bot Token
+BOT_TOKEN = "9068348480:AAHXSY0spKToPR8HQWTca2u3X3_0MTpkNmk" 
+
+# Aapki Admin ID
+ADMIN_ID = 8842182370 
+
+# Aapka External Database URL
+DATABASE_URL = "postgresql://dice_db_bfwd_user:6076A2JDlSemomGwUgZHmlS5T7eUTLw2@dpg-dc79j440916s73f1385g-a.ohio-postgres.render.com/dice_db_bfwd"
+
+# ================= WEB SERVER (Render ke liye zaroori) =================
 web_app = Flask(__name__)
 
 @web_app.route('/')
-def home(): return "Bot is running!"
+def home(): return "Bot is Running!"
 
 def run_web():
     port = int(os.environ.get("PORT", 8080))
@@ -32,28 +32,19 @@ def run_web():
 # ================= DATABASE =================
 def get_db():
     try:
-        if not DATABASE_URL:
-            print("ERROR: DATABASE_URL is missing!")
-            return None
         return psycopg2.connect(DATABASE_URL, sslmode='require')
     except Exception as e:
-        print(f"DB Connection Error: {e}")
+        print(f"DB Error: {e}")
         return None
 
 def init_db():
     conn = get_db()
     if conn:
-        try:
-            cur = conn.cursor()
-            cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance REAL DEFAULT 0, upi TEXT DEFAULT '')''')
-            conn.commit()
-            cur.close()
-            conn.close()
-            print("Database initialized successfully.")
-        except Exception as e:
-            print(f"DB Init Error: {e}")
-
-init_db()
+        cur = conn.cursor()
+        cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance REAL DEFAULT 0)''')
+        conn.commit()
+        conn.close()
+        print("Database initialized successfully.")
 
 def get_bal(uid):
     conn = get_db()
@@ -73,43 +64,25 @@ def update_bal(uid, amt):
     conn.commit()
     conn.close()
 
-def get_upi(uid):
-    conn = get_db()
-    if not conn: return ""
-    cur = conn.cursor()
-    cur.execute("SELECT upi FROM users WHERE user_id=%s", (uid,))
-    res = cur.fetchone()
-    conn.close()
-    return res[0] if res else ""
-
-def set_upi(uid, upi):
-    conn = get_db()
-    if not conn: return
-    cur = conn.cursor()
-    cur.execute("INSERT INTO users (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (uid,))
-    cur.execute("UPDATE users SET upi=%s WHERE user_id=%s", (upi, uid))
-    conn.commit()
-    conn.close()
+init_db()
 
 # ================= BOT LOGIC =================
-app = Client("dice_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
+app = Client("my_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
 
-def main_menu(uid):
-    bal = get_bal(uid)
-    buttons = [
-        [InlineKeyboardButton("🎮 Play Dice", callback_data="play")],
-        [InlineKeyboardButton("💰 Deposit", callback_data="dep"), InlineKeyboardButton("💸 Withdraw", callback_data="wd")],
-        [InlineKeyboardButton("👤 Profile", callback_data="prof")]
-    ]
-    return f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", InlineKeyboardMarkup(buttons)
-
+# Start Command
 @app.on_message(filters.command("start"))
 async def start(client, message):
     uid = message.from_user.id
     update_bal(uid, 0)
-    text, markup = main_menu(uid)
-    await message.reply_text(text, reply_markup=markup)
+    bal = get_bal(uid)
+    
+    buttons = [
+        [InlineKeyboardButton("🎮 Play Dice (₹10)", callback_data="play")],
+        [InlineKeyboardButton("💰 Add Money", callback_data="add"), InlineKeyboardButton("💸 Withdraw", callback_data="wd")]
+    ]
+    await message.reply_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
 
+# Callback Handler
 @app.on_callback_query()
 async def callbacks(client, query):
     uid = query.from_user.id
@@ -117,100 +90,48 @@ async def callbacks(client, query):
     bal = get_bal(uid)
 
     if data == "play":
+        if bal < 10:
+            await query.answer("❌ Min ₹10 chahiye!", show_alert=True)
+            return
         buttons = [[InlineKeyboardButton("🔴 Small (1-3)", callback_data="s"), InlineKeyboardButton("🟢 Big (4-6)", callback_data="b")], [InlineKeyboardButton("🔙 Back", callback_data="back")]]
-        await query.message.edit_text("Bet ₹5 hai. Option chunein:", reply_markup=InlineKeyboardMarkup(buttons))
+        await query.message.edit_text("Bet ₹10 hai. Option chunein:", reply_markup=InlineKeyboardMarkup(buttons))
     
     elif data in ["s", "b"]:
-        if bal < 5: 
-            await query.answer("❌ Min ₹5 bet!", show_alert=True); return
+        if bal < 10: return
         dice = random.randint(1, 6)
         res = "s" if dice <= 3 else "b"
+        
         if data == res:
-            update_bal(uid, 5)
-            msg = f"🎲 Dice: {dice}\n🎉 Jeete! ₹5 add."
+            update_bal(uid, 10)
+            msg = f"🎲 Dice: {dice}\n🎉 Jeete! ₹10 add."
         else:
-            update_bal(uid, -5)
-            msg = f"🎲 Dice: {dice}\n❌ Hare! ₹5 kate."
-        await query.message.edit_text(msg, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]]))
+            update_bal(uid, -10)
+            msg = f"🎲 Dice: {dice}\n❌ Hare! ₹10 kate."
+        
+        buttons = [[InlineKeyboardButton("🔙 Back", callback_data="back")]]
+        await query.message.edit_text(msg, reply_markup=InlineKeyboardMarkup(buttons))
 
     elif data == "back":
-        text, markup = main_menu(uid)
-        await query.message.edit_text(text, reply_markup=markup)
+        bal = get_bal(uid)
+        buttons = [
+            [InlineKeyboardButton("🎮 Play Dice (₹10)", callback_data="play")],
+            [InlineKeyboardButton("💰 Add Money", callback_data="add"), InlineKeyboardButton("💸 Withdraw", callback_data="wd")]
+        ]
+        await query.message.edit_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
 
-    elif data == "prof":
-        await query.message.edit_text(f"👤 **Profile**\nBalance: ₹{bal}\nUPI: `{get_upi(uid)}`", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]]))
-
-    elif data == "dep":
-        qr = qrcode.make(f"upi://pay?pa={UPI_ID}&pn={PAYEE_NAME}&cu=INR")
-        bio = BytesIO(); bio.name = 'qr.png'; qr.save(bio, 'PNG'); bio.seek(0)
-        await query.message.delete()
-        await client.send_photo(query.message.chat.id, photo=bio, caption=f"💰 **Deposit**\nQR scan karein ya UPI: `{UPI_ID}`\n\nUTR (12 digit) yahan bhejein.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]]))
+    elif data == "add":
+        await query.message.edit_text("💰 **Add Money**\n\nAdmin ko message karein: @PATELHERE01")
 
     elif data == "wd":
-        if bal < 100: 
-            await query.answer("❌ Min ₹100!", show_alert=True); return
-        upi = get_upi(uid)
-        if not upi: 
-            await query.message.edit_text("⚠️ Pehle UPI set karein (chat mein type karein)."); return
-        
-        await client.send_message(ADMIN_ID, f"🚨 **WITHDRAW REQUEST**\nUser: `{uid}`\nAmt: ₹{bal}\nUPI: `{upi}`", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Approve", callback_data=f"wok_{uid}_{bal}"), InlineKeyboardButton("❌ Reject", callback_data=f"wno_{uid}")]]))
-        await query.message.edit_text(f"✅ Request bhej di gayi. ₹{bal} approve hone par aayega.")
+        if bal < 50:
+            await query.answer("❌ Min ₹50 chahiye!", show_alert=True)
+            return
+        update_bal(uid, -bal)
+        await client.send_message(ADMIN_ID, f"🚨 **WITHDRAW**\nUser: `{uid}`\nAmt: ₹{bal}")
+        await query.message.edit_text(f"✅ Request aaya. ₹{bal} bheja jayega.")
 
-@app.on_message(filters.text & ~filters.command(["start"]))
-async def handle_text(client, message):
-    uid = message.from_user.id
-    text = message.text.strip()
-    
-    if "@" in text and " " not in text and "." in text.split("@")[1]:
-        set_upi(uid, text)
-        await message.reply_text(f"✅ UPI set: `{text}`")
-        return
-
-    if text.isdigit() and len(text) == 12:
-        buttons = [[InlineKeyboardButton("✅ Approve ₹100", callback_data=f"ok_{uid}"), InlineKeyboardButton("❌ Reject", callback_data=f"no_{uid}")]]
-        await client.send_message(ADMIN_ID, f"💰 **DEPOSIT**\nUser: `{uid}`\nUTR: `{text}`", reply_markup=InlineKeyboardMarkup(buttons))
-        await message.reply_text("⏳ Admin ko bhej diya. Wait karein.")
-        return
-
-@app.on_callback_query(filters.regex(r"^(ok|no|wok|wno)_"))
-async def admin_action(client, query):
-    if query.from_user.id != ADMIN_ID: return
-    data = query.data.split("_")
-    action = data[0]
-    target = int(data[1])
-
-    if action == "ok":
-        update_bal(target, 100)
-        await client.send_message(target, "✅ Deposit approve! ₹100 add hue.")
-        await query.message.edit_text("✅ Approved!")
-    elif action == "no":
-        await client.send_message(target, "❌ Deposit reject.")
-        await query.message.edit_text("❌ Rejected!")
-    elif action == "wok":
-        amt = float(data[2])
-        update_bal(target, -amt)
-        await client.send_message(target, f"✅ Withdraw approve! ₹{amt} bhej diye gaye.")
-        await query.message.edit_text(f"✅ Withdraw ₹{amt} Approved!")
-    elif action == "wno":
-        await client.send_message(target, "❌ Withdraw reject. Balance safe hai.")
-        await query.message.edit_text("❌ Withdraw Rejected!")
-
-# ================= FINAL START (100% WORKING FIX) =================
+# ================= START =================
 if __name__ == "__main__":
-    # Flask server chalu karein
     Thread(target=run_web, daemon=True).start()
-    print("Web server started...")
-    
     print("Bot Start Ho Raha Hai...")
-    
-    # Pyrogram V2 ke liye loop set karein
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-    
-    print("Telegram se connect ho raha hai...")
-    
-    try:
-        app.run()
-        print("Bot successfully connected and running!")
-    except Exception as e:
-        print(f"Bot crash error: {e}")
+    app.run()
