@@ -82,7 +82,7 @@ init_db()
 # ================= BOT LOGIC =================
 app = Client("my_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
 user_states = {}
-active_flights = {} # Airplane ke liye active games track karne ko
+active_flights = {}
 
 # ---------- BUTTONS ----------
 def main_menu_buttons():
@@ -108,10 +108,12 @@ def admin_menu_buttons():
         [InlineKeyboardButton("👥 All Users", callback_data="admin_users"), InlineKeyboardButton("⏳ Pending Withdraws", callback_data="admin_pending")]
     ]
 
-# ---------- START COMMAND ----------
+# ---------- START COMMAND (FIXED) ----------
 @app.on_message(filters.command("start"))
 async def start_cmd(client, message):
     uid = message.from_user.id
+    user_states.pop(uid, None) # <-- YEH LINE ADD KI HAI (Atka hua state clear karne ke liye)
+    
     update_bal(uid, 0)
     bal = get_bal(uid)
     await message.reply_text(
@@ -172,10 +174,12 @@ async def callbacks(client, query):
         await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup(buttons))
 
     elif data == "admin_back":
+        user_states.pop(uid, None)
         await query.message.edit_text("👑 **Admin Panel**\n\nKya karna hai?", reply_markup=InlineKeyboardMarkup(admin_menu_buttons()))
 
     # ---------- GAME MENU ----------
     elif data == "play_menu":
+        user_states.pop(uid, None) # State clear karo jab menu open ho
         bal = get_bal(uid)
         await query.message.edit_text(
             f"🎮 **Game Menu**\n\n💰 Balance: ₹{bal}\n\nKaunsa game khelna hai?",
@@ -203,7 +207,7 @@ async def callbacks(client, query):
             await query.answer("❌ Balance kam hai!", show_alert=True)
             return
             
-        update_bal(uid, -amt) # Bet amount pehle hi kaat liya
+        update_bal(uid, -amt)
         multiplier = round(random.uniform(1.1, 3.5), 2)
         active_flights[uid] = {"multiplier": multiplier, "status": "flying", "amt": amt}
         
@@ -213,12 +217,11 @@ async def callbacks(client, query):
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💰 CASHOUT (1.0x)", callback_data="plane_cashout")]])
         )
         
-        # Animation/Update loop
         curr_multi = 1.0
         while curr_multi < multiplier:
-            await asyncio.sleep(1.5) # Har 1.5 second me update hoga
+            await asyncio.sleep(1.5)
             if uid not in active_flights or active_flights[uid]["status"] != "flying":
-                return # Agar cashout kar liya toh loop break
+                return 
             
             curr_multi += 0.2
             if curr_multi >= multiplier:
@@ -232,9 +235,8 @@ async def callbacks(client, query):
                         f"Jaldi se CASHOUT dabayein!",
                         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(f"💰 CASHOUT ({curr_multi:.2f}x)", callback_data="plane_cashout")]])
                     )
-                except: pass # Agar message edit fail ho toh ignore
+                except: pass
         
-        # Agar yaha tak aaya matlab plane crash ho gaya
         if uid in active_flights and active_flights[uid]["status"] == "flying":
             active_flights[uid]["status"] = "crashed"
             await query.message.edit_text(
@@ -249,13 +251,9 @@ async def callbacks(client, query):
             await query.answer("❌ Yeh game khatam ho chuka hai ya aapne cashout kar liya!", show_alert=True)
             return
             
-        # User ne cashout kar liya
         active_flights[uid]["status"] = "cashed_out"
         amt = active_flights[uid]["amt"]
         
-        # Abhi ka multiplier nikalne ke liye (message se read kar sakte hain, ya logic se)
-        # Kyunki loop ruk gaya hai, hum current multiplier calculate karenge
-        # Simple way: text se extract karlo
         try:
             text = query.message.text
             curr_multi = float(text.split("Multiplier:** ")[1].split("x")[0])
@@ -264,7 +262,6 @@ async def callbacks(client, query):
         
         total_win = amt * curr_multi
         
-        # COMMISSION LOGIC
         if amt < 10:
             commission = 1
         else:
@@ -280,7 +277,6 @@ async def callbacks(client, query):
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Games", callback_data="play_menu")]])
         )
         
-        # Channel Update
         try:
             user_mention = f"@{query.from_user.username}" if query.from_user.username else query.from_user.first_name
             await client.send_message(UPDATE_CHANNEL,
@@ -317,7 +313,7 @@ async def callbacks(client, query):
             is_win = (data.split("_")[1] == res)
             win_text = "High (4-6)" if data.split("_")[1] == "high" else "Low (1-3)"
 
-        else: # basketball
+        else:
             dice_msg = await client.send_dice(chat_id=query.message.chat.id, emoji="🏀")
             val = dice_msg.dice.value
             res = "high" if val >= 4 else "low"
@@ -363,6 +359,7 @@ async def callbacks(client, query):
         if uid in user_states: del user_states[uid]
 
     elif data == "back":
+        user_states.pop(uid, None) # State clear
         bal = get_bal(uid)
         await query.message.edit_text(
             f"🎲 **Betting Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:",
@@ -429,6 +426,8 @@ async def callbacks(client, query):
 async def handle_text(client, message):
     uid = message.from_user.id
     text = message.text.strip()
+    
+    # Agar user state mein nahi hai, toh ignore karo (galti se type hone par)
     if uid not in user_states: return
     state = user_states[uid].get("action")
 
@@ -459,7 +458,6 @@ async def handle_text(client, message):
                 ]
                 text_msg = f"🎯 **Dart Bet: ₹{amt}**\n\nLow ya High target chunein:"
             elif game_type == "plane":
-                # Airplane game ke liye alag button
                 buttons = [
                     [InlineKeyboardButton("✈️ Start Flight", callback_data=f"plane_start_{amt}")],
                     [InlineKeyboardButton("🔙 Back", callback_data="play_menu")]
@@ -486,7 +484,6 @@ async def handle_text(client, message):
             await message.reply_text(f"❌ Error: {e}")
         del user_states[uid]
 
-    # ... Baaki admin, deposit, withdraw ke handlers same rahenge ...
     elif state == "admin_add_bal_uid":
         try:
             target = int(text)
