@@ -1,6 +1,6 @@
 import os
-import random
 import qrcode
+import random
 from io import BytesIO
 from pyrogram import Client, filters
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
@@ -13,13 +13,8 @@ API_ID = 36521853
 API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0"
 BOT_TOKEN = "9098871491:AAF0mdD_ZFl7XcrMTvLNA-x_vBCkXol5bYE"
 ADMIN_ID = 8842182370 
-
-# Yahan apni Private Channel ID daalein (jaise: -1001234567890)
-CHANNEL_ID = -1001234567890 
-CHANNEL_LINK = "https://t.me/+YOUR_INVITE_LINK" # Channel ka invite link
-
-ADMIN_UPI = "Aadityasharma@nyes" 
-PAYEE_NAME = "Aaditya"
+ADMIN_UPI = "Adityasharma@nyes" 
+PAYEE_NAME = "Aditya"
 DATABASE_URL = "postgresql://dice_db_bfwd_user:6076A2JDlSemomGwUgZHmlS5T7eUTLw2@dpg-dc79j440916s73f1385g-a.ohio-postgres.render.com/dice_db_bfwd"
 
 # ================= WEB SERVER =================
@@ -45,6 +40,7 @@ def init_db():
         cur = conn.cursor()
         cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance REAL DEFAULT 0, upi TEXT DEFAULT '')''')
         cur.execute('''CREATE TABLE IF NOT EXISTS withdraws (id SERIAL PRIMARY KEY, user_id BIGINT, amount REAL, status TEXT DEFAULT 'Pending')''')
+        cur.execute('''CREATE TABLE IF NOT EXISTS channels (id SERIAL PRIMARY KEY, channel_id TEXT UNIQUE)''') # Naya Table
         conn.commit()
         conn.close()
         print("Database initialized successfully.")
@@ -95,15 +91,24 @@ user_states = {}
 
 # Check Join Function
 async def check_join(client, uid):
-    try:
-        # Bot ko channel ka admin hona chahiye
-        member = await client.get_chat_member(CHANNEL_ID, uid)
-        if member.status in ["member", "administrator", "creator"]:
-            return True
-        return False
-    except Exception as e:
-        print(f"Join Error: {e}")
-        return False
+    conn = get_db()
+    if not conn: return True
+    cur = conn.cursor()
+    cur.execute("SELECT channel_id FROM channels")
+    channels = cur.fetchall()
+    conn.close()
+
+    if not channels:
+        return True # Agar koi channel add nahi hai, toh sabko allow karo
+
+    for ch in channels:
+        try:
+            member = await client.get_chat_member(int(ch[0]), uid)
+            if member.status not in ["member", "administrator", "creator"]:
+                return False
+        except:
+            continue
+    return True
 
 @app.on_message(filters.command("start"))
 async def start(client, message):
@@ -111,11 +116,22 @@ async def start(client, message):
     update_bal(uid, 0)
     
     if not await check_join(client, uid):
-        buttons = [
-            [InlineKeyboardButton("📢 Join Private Channel", url=CHANNEL_LINK)],
-            [InlineKeyboardButton("✅ Verify / Try Again", callback_data="verify_join")]
-        ]
-        await message.reply_text("⚠️ **Bot use karne ke liye pehle Private Channel join karein aur Request bhejein!**", reply_markup=InlineKeyboardMarkup(buttons))
+        conn = get_db()
+        cur = conn.cursor()
+        cur.execute("SELECT channel_id FROM channels")
+        chs = cur.fetchall()
+        conn.close()
+        
+        buttons = []
+        for ch in chs:
+            try:
+                chat = await client.get_chat(int(ch[0]))
+                link = await client.export_chat_invite_link(int(ch[0]))
+                buttons.append([InlineKeyboardButton(f"📢 Join {chat.title}", url=link)])
+            except: pass
+        buttons.append([InlineKeyboardButton("✅ Verify / Try Again", callback_data="verify_join")])
+        
+        await message.reply_text("⚠️ **Bot use karne ke liye pehle Channel join karein!**", reply_markup=InlineKeyboardMarkup(buttons))
         return
 
     bal = get_bal(uid)
@@ -139,38 +155,7 @@ async def verify_join_callback(client, query):
         ]
         await query.message.reply_text(f"✅ **Verified!**\n\n🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
     else:
-        await query.answer("❌ Aapne abhi tak channel join nahi kiya ya Request accept nahi hui!", show_alert=True)
-
-# --- TIP COMMAND ---
-@app.on_message(filters.command("tip"))
-async def tip_command(client, message):
-    uid = message.from_user.id
-    try:
-        args = message.text.split()
-        if len(args) < 3:
-            await message.reply_text("❌ Format: `/tip <user_id> <amount>`\nJaise: `/tip 123456789 5`")
-            return
-        target_uid = int(args[1])
-        amt = float(args[2])
-        my_bal = get_bal(uid)
-        if target_uid == uid:
-            await message.reply_text("❌ Aap khud ko tip nahi de sakte.")
-            return
-        if amt <= 0:
-            await message.reply_text("❌ Amount 0 se bada hona chahiye.")
-            return
-        if my_bal < amt:
-            await message.reply_text(f"❌ Aapke paas ₹{amt} nahi hain. Balance: ₹{my_bal}")
-            return
-        update_bal(uid, -amt)
-        update_bal(target_uid, amt)
-        await message.reply_text(f"🎁 Aapne `{target_uid}` ko ₹{amt} ka tip bhej diya!")
-        try: await client.send_message(target_uid, f"🎁 **Tip Received!**\nAapko `{uid}` se ₹{amt} ka tip mila hai.")
-        except: pass
-    except ValueError:
-        await message.reply_text("❌ Galat format. User ID aur Amount sahi likhein.")
-    except Exception as e:
-        await message.reply_text(f"❌ Error: {str(e)}")
+        await query.answer("❌ Aapne abhi tak channel join nahi kiya!", show_alert=True)
 
 # --- ADMIN COMMAND ---
 @app.on_message(filters.command("admin") & filters.user(ADMIN_ID))
@@ -178,7 +163,7 @@ async def admin_command(client, message):
     buttons = [
         [InlineKeyboardButton("➕ Add Balance", callback_data="admin_add_bal"), InlineKeyboardButton("📢 Broadcast", callback_data="admin_broadcast")],
         [InlineKeyboardButton("👥 All Users", callback_data="admin_users"), InlineKeyboardButton("⏳ Pending Withdraws", callback_data="admin_pending")],
-        [InlineKeyboardButton("📢 Add Channel", callback_data="admin_add_channel")] # Naya Button
+        [InlineKeyboardButton("📢 Manage Channels", callback_data="admin_manage_channels")]
     ]
     await message.reply_text("👑 **Admin Panel**\n\nKya karna hai?", reply_markup=InlineKeyboardMarkup(buttons))
 
@@ -187,9 +172,39 @@ async def admin_command(client, message):
 async def callbacks(client, query):
     uid = query.from_user.id
     data = query.data
-    bal = get_bal(uid)
 
-    if data == "admin_add_bal":
+    if data == "admin_manage_channels":
+        conn = get_db()
+        cur = conn.cursor()
+        cur.execute("SELECT id, channel_id FROM channels")
+        channels = cur.fetchall()
+        conn.close()
+        
+        text = "📢 **Your Channels:**\n\n"
+        buttons = []
+        for ch in channels:
+            text += f"ID: `{ch[1]}`\n"
+            buttons.append([InlineKeyboardButton(f"❌ Remove {ch[1]}", callback_data=f"admin_rm_ch_{ch[1]}")])
+        
+        buttons.append([InlineKeyboardButton("➕ Add New Channel", callback_data="admin_add_ch")])
+        buttons.append([InlineKeyboardButton("🔙 Back", callback_data="admin_back")])
+        await query.message.edit_text(text if channels else "Koi channel nahi hai. Add karein:", reply_markup=InlineKeyboardMarkup(buttons))
+
+    elif data == "admin_add_ch":
+        user_states[uid] = {"action": "admin_add_ch_id"}
+        await query.message.edit_text("📢 **Channel ID daalein** (jaise: -1001234567890):")
+
+    elif data.startswith("admin_rm_ch_"):
+        ch_id = data.split("_")[3]
+        conn = get_db()
+        cur = conn.cursor()
+        cur.execute("DELETE FROM channels WHERE channel_id=%s", (ch_id,))
+        conn.commit()
+        conn.close()
+        await query.message.edit_text(f"✅ Channel `{ch_id}` removed!")
+        
+    # ... Baaki Callbacks (add_bal, broadcast, users, pending) same rahenge ...
+    elif data == "admin_add_bal":
         user_states[uid] = {"action": "admin_add_bal_uid"}
         await query.message.edit_text("📝 Kis user ko balance dena hai? Uska **User ID** type karein:")
 
@@ -224,17 +239,78 @@ async def callbacks(client, query):
         buttons.append([InlineKeyboardButton("🔙 Back", callback_data="admin_back")])
         await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup(buttons))
 
-    elif data == "admin_add_channel":
-        await query.message.edit_text("📢 **Channel Add karein**\n\nYahan apna channel link type karein (jaise: https://t.me/+abcd):")
-        user_states[uid] = {"action": "admin_add_channel_link"}
-
     elif data == "admin_back":
         buttons = [
             [InlineKeyboardButton("➕ Add Balance", callback_data="admin_add_bal"), InlineKeyboardButton("📢 Broadcast", callback_data="admin_broadcast")],
             [InlineKeyboardButton("👥 All Users", callback_data="admin_users"), InlineKeyboardButton("⏳ Pending Withdraws", callback_data="admin_pending")],
-            [InlineKeyboardButton("📢 Add Channel", callback_data="admin_add_channel")]
+            [InlineKeyboardButton("📢 Manage Channels", callback_data="admin_manage_channels")]
         ]
         await query.message.edit_text("👑 **Admin Panel**\n\nKya karna hai?", reply_markup=InlineKeyboardMarkup(buttons))
+
+    # ... Baaki user callbacks (play_menu, deposit, withdraw, w_app, approve) same rahenge ...
+    elif data == "play_menu":
+        buttons = [[InlineKeyboardButton("₹5", callback_data="bet_5"), InlineKeyboardButton("₹10", callback_data="bet_10")], [InlineKeyboardButton("₹20", callback_data="bet_20"), InlineKeyboardButton("₹50", callback_data="bet_50")], [InlineKeyboardButton("🔙 Back", callback_data="back")]]
+        await query.message.edit_text("🎮 **Dice Game**\n\nKitne rupaye ka bet lagana hai?", reply_markup=InlineKeyboardMarkup(buttons))
+    
+    elif data.startswith("bet_"):
+        amt = int(data.split("_")[1])
+        bal = get_bal(uid)
+        if bal < amt:
+            await query.answer(f"❌ Aapke paas ₹{amt} nahi hain!", show_alert=True)
+            return
+        user_states[uid] = {"bet_amt": amt}
+        buttons = [[InlineKeyboardButton("🔴 Small (1-3)", callback_data="roll_s"), InlineKeyboardButton("🟢 Big (4-6)", callback_data="roll_b")], [InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]
+        await query.message.edit_text(f"🎲 **Bet: ₹{amt}**\n\nSmall ya Big chunein:", reply_markup=InlineKeyboardMarkup(buttons))
+
+    elif data in ["roll_s", "roll_b"]:
+        if uid not in user_states or "bet_amt" not in user_states[uid]:
+            await query.answer("❌ Pehle amount chunein!", show_alert=True)
+            return
+        amt = user_states[uid]["bet_amt"]
+        dice_msg = await client.send_dice(chat_id=query.message.chat.id, emoji="🎲")
+        dice_value = dice_msg.dice.value
+        res = "s" if dice_value <= 3 else "b"
+        
+        if data.split("_")[1] == res:
+            win_amt = amt - 1 if amt < 10 else int(amt * 1.8)
+            update_bal(uid, win_amt)
+            msg = f"🎲 **Dice: {dice_value}**\n\n🎉 **Aap Jeet Gaye!**\n💰 ₹{win_amt} add hue."
+        else:
+            update_bal(uid, -amt)
+            msg = f"🎲 **Dice: {dice_value}**\n\n❌ **Aap Haar Gaye!**\n💸 ₹{amt} kate."
+        buttons = [[InlineKeyboardButton("🔙 Back", callback_data="back")]]
+        await dice_msg.reply_text(msg, reply_markup=InlineKeyboardMarkup(buttons))
+        del user_states[uid]
+
+    elif data == "back":
+        bal = get_bal(uid)
+        buttons = [[InlineKeyboardButton("🎮 Play Dice", callback_data="play_menu")], [InlineKeyboardButton("💰 Deposit", callback_data="deposit"), InlineKeyboardButton("💸 Withdraw", callback_data="withdraw")], [InlineKeyboardButton("📜 Withdraw History", callback_data="history")]]
+        await query.message.edit_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
+
+    elif data == "history":
+        conn = get_db()
+        cur = conn.cursor()
+        cur.execute("SELECT amount, status FROM withdraws WHERE user_id=%s ORDER BY id DESC LIMIT 5", (uid,))
+        history = cur.fetchall()
+        conn.close()
+        if not history:
+            await query.message.edit_text("📜 Aapki koi withdraw history nahi hai.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]]))
+            return
+        text = "📜 **Withdraw History:**\n\n"
+        for h in history: text += f"₹{h[0]} - **{h[1]}**\n"
+        await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]]))
+
+    elif data == "deposit":
+        user_states[uid] = {"action": "deposit_amount"}
+        await query.message.edit_text("💰 **Deposit**\n\nKitne rupaye add karne hain? (Sirf number type karein, jaise: 100)")
+
+    elif data == "withdraw":
+        bal = get_bal(uid)
+        if bal < 5:
+            await query.answer("❌ Min ₹5 chahiye!", show_alert=True)
+            return
+        user_states[uid] = {"action": "withdraw_amount"}
+        await query.message.edit_text("💸 **Withdraw**\n\nKitne rupaye withdraw karne hain? (Sirf number type karein, jaise: 50)")
 
     elif data.startswith("w_app_"):
         _, t_uid, amt = data.split("_")
@@ -271,73 +347,6 @@ async def callbacks(client, query):
             await query.message.edit_text(f"❌ Rejected! User `{t_uid}` ki request reject kar di gayi.")
             await client.send_message(t_uid, f"❌ Aapki request reject kar di gayi.")
 
-    # --- DICE GAME ---
-    elif data == "play_menu":
-        buttons = [[InlineKeyboardButton("₹5", callback_data="bet_5"), InlineKeyboardButton("₹10", callback_data="bet_10")], [InlineKeyboardButton("₹20", callback_data="bet_20"), InlineKeyboardButton("₹50", callback_data="bet_50")], [InlineKeyboardButton("🔙 Back", callback_data="back")]]
-        await query.message.edit_text("🎮 **Dice Game**\n\nKitne rupaye ka bet lagana hai?", reply_markup=InlineKeyboardMarkup(buttons))
-    
-    elif data.startswith("bet_"):
-        amt = int(data.split("_")[1])
-        if bal < amt:
-            await query.answer(f"❌ Aapke paas ₹{amt} nahi hain!", show_alert=True)
-            return
-        user_states[uid] = {"bet_amt": amt}
-        buttons = [[InlineKeyboardButton("🔴 Small (1-3)", callback_data="roll_s"), InlineKeyboardButton("🟢 Big (4-6)", callback_data="roll_b")], [InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]
-        await query.message.edit_text(f"🎲 **Bet: ₹{amt}**\n\nSmall ya Big chunein:", reply_markup=InlineKeyboardMarkup(buttons))
-
-    elif data in ["roll_s", "roll_b"]:
-        if uid not in user_states or "bet_amt" not in user_states[uid]:
-            await query.answer("❌ Pehle amount chunein!", show_alert=True)
-            return
-        amt = user_states[uid]["bet_amt"]
-        if bal < amt:
-            await query.answer("❌ Balance kam hai!", show_alert=True)
-            return
-
-        # Yahan Telegram ka real dice roll hoga
-        dice_msg = await client.send_dice(chat_id=query.message.chat.id, emoji="🎲")
-        dice_value = dice_msg.dice.value
-        res = "s" if dice_value <= 3 else "b"
-        
-        if data.split("_")[1] == res:
-            win_amt = amt - 1 if amt < 10 else int(amt * 1.8)
-            update_bal(uid, win_amt)
-            msg = f"🎲 **Dice: {dice_value}**\n\n🎉 **Aap Jeet Gaye!**\n💰 ₹{win_amt} add hue."
-        else:
-            update_bal(uid, -amt)
-            msg = f"🎲 **Dice: {dice_value}**\n\n❌ **Aap Haar Gaye!**\n💸 ₹{amt} kate."
-        buttons = [[InlineKeyboardButton("🔙 Back", callback_data="back")]]
-        await dice_msg.reply_text(msg, reply_markup=InlineKeyboardMarkup(buttons))
-        del user_states[uid]
-
-    elif data == "back":
-        buttons = [[InlineKeyboardButton("🎮 Play Dice", callback_data="play_menu")], [InlineKeyboardButton("💰 Deposit", callback_data="deposit"), InlineKeyboardButton("💸 Withdraw", callback_data="withdraw")], [InlineKeyboardButton("📜 Withdraw History", callback_data="history")]]
-        await query.message.edit_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
-
-    elif data == "history":
-        conn = get_db()
-        cur = conn.cursor()
-        cur.execute("SELECT amount, status FROM withdraws WHERE user_id=%s ORDER BY id DESC LIMIT 5", (uid,))
-        history = cur.fetchall()
-        conn.close()
-        if not history:
-            await query.message.edit_text("📜 Aapki koi withdraw history nahi hai.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]]))
-            return
-        text = "📜 **Withdraw History:**\n\n"
-        for h in history: text += f"₹{h[0]} - **{h[1]}**\n"
-        await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]]))
-
-    elif data == "deposit":
-        user_states[uid] = {"action": "deposit_amount"}
-        await query.message.edit_text("💰 **Deposit**\n\nKitne rupaye add karne hain? (Sirf number type karein, jaise: 100)")
-
-    elif data == "withdraw":
-        if bal < 5:
-            await query.answer("❌ Min ₹5 chahiye!", show_alert=True)
-            return
-        user_states[uid] = {"action": "withdraw_amount"}
-        await query.message.edit_text("💸 **Withdraw**\n\nKitne rupaye withdraw karne hain? (Sirf number type karein, jaise: 50)")
-
 # --- TEXT HANDLER ---
 @app.on_message(filters.text & filters.private & ~filters.command(["start", "tip", "admin"]))
 async def handle_text(client, message):
@@ -349,7 +358,22 @@ async def handle_text(client, message):
 
     state = user_states[uid].get("action")
 
-    if state == "admin_add_bal_uid":
+    if state == "admin_add_ch_id":
+        try:
+            ch_id = int(text)
+            # Check agar channel exist karta hai
+            chat = await client.get_chat(ch_id)
+            conn = get_db()
+            cur = conn.cursor()
+            cur.execute("INSERT INTO channels (channel_id) VALUES (%s) ON CONFLICT DO NOTHING", (str(ch_id),))
+            conn.commit()
+            conn.close()
+            await message.reply_text(f"✅ Channel `{chat.title}` add ho gaya!")
+            del user_states[uid]
+        except Exception as e:
+            await message.reply_text(f"❌ Error: {e}\nMake sure bot is Admin in that channel.")
+
+    elif state == "admin_add_bal_uid":
         try:
             target = int(text)
             user_states[uid] = {"action": "admin_add_bal_amt", "target": target}
@@ -379,10 +403,6 @@ async def handle_text(client, message):
                 success += 1
             except: pass
         await message.reply_text(f"✅ Message {success} users ko bhej diya gaya.")
-        del user_states[uid]
-
-    elif state == "admin_add_channel_link":
-        await message.reply_text(f"✅ Channel link saved: `{text}`\n\nAb is link ko code ke upar CHANNEL_LINK mein daal do aur bot restart karo.")
         del user_states[uid]
 
     elif state == "deposit_amount":
