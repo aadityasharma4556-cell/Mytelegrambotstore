@@ -100,7 +100,7 @@ async def start(client, message):
     ]
     await message.reply_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
 
-# --- TIP COMMAND (User to User) ---
+# --- TIP COMMAND ---
 @app.on_message(filters.command("tip"))
 async def tip_command(client, message):
     uid = message.from_user.id
@@ -109,11 +109,9 @@ async def tip_command(client, message):
         if len(args) < 3:
             await message.reply_text("❌ Format: `/tip <user_id> <amount>`\nJaise: `/tip 123456789 5`")
             return
-        
         target_uid = int(args[1])
         amt = float(args[2])
         my_bal = get_bal(uid)
-
         if target_uid == uid:
             await message.reply_text("❌ Aap khud ko tip nahi de sakte.")
             return
@@ -123,20 +121,17 @@ async def tip_command(client, message):
         if my_bal < amt:
             await message.reply_text(f"❌ Aapke paas ₹{amt} nahi hain. Balance: ₹{my_bal}")
             return
-
-        update_bal(uid, -amt) # Sender se kat gaya
-        update_bal(target_uid, amt) # Receiver ko mil gaya
-        
+        update_bal(uid, -amt)
+        update_bal(target_uid, amt)
         await message.reply_text(f"🎁 Aapne `{target_uid}` ko ₹{amt} ka tip bhej diya!")
-        try:
-            await client.send_message(target_uid, f"🎁 **Tip Received!**\nAapko `{uid}` se ₹{amt} ka tip mila hai.")
+        try: await client.send_message(target_uid, f"🎁 **Tip Received!**\nAapko `{uid}` se ₹{amt} ka tip mila hai.")
         except: pass
     except ValueError:
         await message.reply_text("❌ Galat format. User ID aur Amount sahi likhein.")
     except Exception as e:
         await message.reply_text(f"❌ Error: {str(e)}")
 
-# --- ADMIN COMMAND (Inline Keyboard) ---
+# --- ADMIN COMMAND ---
 @app.on_message(filters.command("admin") & filters.user(ADMIN_ID))
 async def admin_command(client, message):
     buttons = [
@@ -167,25 +162,23 @@ async def callbacks(client, query):
         users = cur.fetchall()
         conn.close()
         text = f"👥 **Total Users: {len(users)}**\n\n"
-        for u in users[:20]:
-            text += f"ID: `{u[0]}` | Bal: ₹{u[1]}\n"
+        for u in users[:20]: text += f"ID: `{u[0]}` | Bal: ₹{u[1]}\n"
         await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="admin_back")]]))
 
     elif data == "admin_pending":
         conn = get_db()
         cur = conn.cursor()
-        cur.execute("SELECT id, user_id, amount FROM withdraws WHERE status='Pending'")
+        cur.execute("SELECT user_id, amount FROM withdraws WHERE status='Pending'")
         withdraws = cur.fetchall()
         conn.close()
         if not withdraws:
             await query.message.edit_text("✅ Koi pending withdraw nahi hai.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="admin_back")]]))
             return
-        
         text = "⏳ **Pending Withdraws:**\n\n"
         buttons = []
         for w in withdraws:
-            text += f"User: `{w[1]}` | Amt: ₹{w[2]}\n"
-            buttons.append([InlineKeyboardButton(f"✅ Approve {w[2]} ({w[1]})", callback_data=f"w_app_{w[1]}_{w[2]}")])
+            text += f"User: `{w[0]}` | Amt: ₹{w[1]}\n"
+            buttons.append([InlineKeyboardButton(f"✅ Approve {w[1]} ({w[0]})", callback_data=f"w_app_{w[0]}_{w[1]}")])
         buttons.append([InlineKeyboardButton("🔙 Back", callback_data="admin_back")])
         await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup(buttons))
 
@@ -200,7 +193,7 @@ async def callbacks(client, query):
         _, t_uid, amt = data.split("_")
         t_uid = int(t_uid)
         amt = float(amt)
-        update_bal(t_uid, -amt) # Deduct on approval
+        update_bal(t_uid, amt) # Admin gives balance
         conn = get_db()
         cur = conn.cursor()
         cur.execute("UPDATE withdraws SET status='Success' WHERE user_id=%s AND amount=%s AND status='Pending'", (t_uid, amt))
@@ -209,7 +202,29 @@ async def callbacks(client, query):
         await query.message.edit_text(f"✅ Approved ₹{amt} for user `{t_uid}`.")
         await client.send_message(t_uid, f"✅ Aapki ₹{amt} withdraw request approve ho gayi!")
 
-    # Normal User Callbacks
+    elif data.startswith("approve_") or data.startswith("reject_"):
+        action, t_uid, amt = data.split("_")
+        t_uid = int(t_uid)
+        amt = float(amt)
+        if action == "approve":
+            update_bal(t_uid, amt)
+            conn = get_db()
+            cur = conn.cursor()
+            cur.execute("UPDATE withdraws SET status='Success' WHERE user_id=%s AND amount=%s AND status='Pending'", (t_uid, abs(amt)))
+            conn.commit()
+            conn.close()
+            await query.message.edit_text(f"✅ Approved! User `{t_uid}` ka balance ₹{amt} se badha.")
+            await client.send_message(t_uid, f"✅ Aapki request approve ho gayi! ₹{amt} add hue.")
+        else:
+            conn = get_db()
+            cur = conn.cursor()
+            cur.execute("UPDATE withdraws SET status='Rejected' WHERE user_id=%s AND amount=%s AND status='Pending'", (t_uid, abs(amt)))
+            conn.commit()
+            conn.close()
+            await query.message.edit_text(f"❌ Rejected! User `{t_uid}` ki request reject kar di gayi.")
+            await client.send_message(t_uid, f"❌ Aapki request reject kar di gayi.")
+
+    # --- DICE GAME ---
     elif data == "play_menu":
         buttons = [[InlineKeyboardButton("₹5", callback_data="bet_5"), InlineKeyboardButton("₹10", callback_data="bet_10")], [InlineKeyboardButton("₹20", callback_data="bet_20"), InlineKeyboardButton("₹50", callback_data="bet_50")], [InlineKeyboardButton("🔙 Back", callback_data="back")]]
         await query.message.edit_text("🎮 **Dice Game**\n\nKitne rupaye ka bet lagana hai?", reply_markup=InlineKeyboardMarkup(buttons))
@@ -231,25 +246,25 @@ async def callbacks(client, query):
         if bal < amt:
             await query.answer("❌ Balance kam hai!", show_alert=True)
             return
-        dice = random.randint(1, 6)
-        res = "s" if dice <= 3 else "b"
+
+        # Yahan Telegram ka Dice roll hoga
+        dice_msg = await client.send_dice(chat_id=query.message.chat.id, emoji="🎲")
+        dice_value = dice_msg.dice.value
+        res = "s" if dice_value <= 3 else "b"
+        
         if data.split("_")[1] == res:
             win_amt = amt - 1 if amt < 10 else int(amt * 1.8)
             update_bal(uid, win_amt)
-            msg = f"🎲 **Dice: {dice}**\n\n🎉 **Aap Jeet Gaye!**\n💰 ₹{win_amt} add hue."
+            msg = f"🎲 **Dice: {dice_value}**\n\n🎉 **Aap Jeet Gaye!**\n💰 ₹{win_amt} add hue."
         else:
             update_bal(uid, -amt)
-            msg = f"🎲 **Dice: {dice}**\n\n❌ **Aap Haar Gaye!**\n💸 ₹{amt} kate."
+            msg = f"🎲 **Dice: {dice_value}**\n\n❌ **Aap Haar Gaye!**\n💸 ₹{amt} kate."
         buttons = [[InlineKeyboardButton("🔙 Back", callback_data="back")]]
-        await query.message.edit_text(msg, reply_markup=InlineKeyboardMarkup(buttons))
+        await dice_msg.reply_text(msg, reply_markup=InlineKeyboardMarkup(buttons))
         del user_states[uid]
 
     elif data == "back":
-        buttons = [
-            [InlineKeyboardButton("🎮 Play Dice", callback_data="play_menu")],
-            [InlineKeyboardButton("💰 Deposit", callback_data="deposit"), InlineKeyboardButton("💸 Withdraw", callback_data="withdraw")],
-            [InlineKeyboardButton("📜 Withdraw History", callback_data="history")]
-        ]
+        buttons = [[InlineKeyboardButton("🎮 Play Dice", callback_data="play_menu")], [InlineKeyboardButton("💰 Deposit", callback_data="deposit"), InlineKeyboardButton("💸 Withdraw", callback_data="withdraw")], [InlineKeyboardButton("📜 Withdraw History", callback_data="history")]]
         await query.message.edit_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
 
     elif data == "history":
@@ -262,8 +277,7 @@ async def callbacks(client, query):
             await query.message.edit_text("📜 Aapki koi withdraw history nahi hai.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]]))
             return
         text = "📜 **Withdraw History:**\n\n"
-        for h in history:
-            text += f"₹{h[0]} - **{h[1]}**\n"
+        for h in history: text += f"₹{h[0]} - **{h[1]}**\n"
         await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]]))
 
     elif data == "deposit":
@@ -277,7 +291,7 @@ async def callbacks(client, query):
         user_states[uid] = {"action": "withdraw_amount"}
         await query.message.edit_text("💸 **Withdraw**\n\nKitne rupaye withdraw karne hain? (Sirf number type karein, jaise: 50)")
 
-# --- TEXT HANDLER (States) ---
+# --- TEXT HANDLER ---
 @app.on_message(filters.text & filters.private & ~filters.command(["start", "tip", "admin"]))
 async def handle_text(client, message):
     uid = message.from_user.id
@@ -370,22 +384,6 @@ async def handle_text(client, message):
             await message.reply_text(f"✅ Request bhej di gayi. ₹{amt} approve hone par aayega.")
             del user_states[uid]
         else: await message.reply_text("❌ Galat UPI ID.")
-
-# --- ADMIN DEPOSIT/REJECT CALLBACKS ---
-@app.on_callback_query(filters.regex(r"^(approve|reject)_"))
-async def admin_deposit_actions(client, query):
-    if query.from_user.id != ADMIN_ID: return
-    action, t_uid, amt = query.data.split("_")
-    t_uid = int(t_uid)
-    amt = float(amt)
-
-    if action == "approve":
-        update_bal(t_uid, amt)
-        await query.message.edit_text(f"✅ Approved! User `{t_uid}` ko ₹{amt} add hue.")
-        await client.send_message(t_uid, f"✅ Aapki deposit request approve ho gayi! ₹{amt} add hue.")
-    else:
-        await query.message.edit_text(f"❌ Rejected! User `{t_uid}` ki deposit request reject kar di gayi.")
-        await client.send_message(t_uid, f"❌ Aapki deposit request reject kar di gayi.")
 
 # ================= START =================
 if __name__ == "__main__":
