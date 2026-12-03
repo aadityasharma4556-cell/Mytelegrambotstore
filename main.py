@@ -11,10 +11,9 @@ from threading import Thread
 # ================= CONFIG =================
 API_ID = 36521853
 API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0"
-BOT_TOKEN = "9098871491:AAF0mdD_ZFl7XcrMTvLNA-x_vBCkXol5bYE" # Yahan naya token daalein
+BOT_TOKEN = "9098871491:AAF0mdD_ZFl7XcrMTvLNA-x_vBCkXol5bYE"
 ADMIN_ID = 8842182370 
 
-# Aapki UPI ID (Deposit ke liye)
 ADMIN_UPI = "Aadityasharma@nyes" 
 PAYEE_NAME = "Aaditya"
 
@@ -105,6 +104,28 @@ async def start(client, message):
     ]
     await message.reply_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
 
+# --- NAYA TIP COMMAND ---
+@app.on_message(filters.command("tip"))
+async def tip_command(client, message):
+    uid = message.from_user.id
+    try:
+        args = message.text.split()
+        if len(args) < 2:
+            await message.reply_text("❌ Format: `/tip <amount>`\nJaise: `/tip 5`")
+            return
+            
+        amt = float(args[1])
+        if amt < 1 or amt > 100:
+            await message.reply_text("❌ Tip ₹1 se ₹100 ke beech hona chahiye.")
+            return
+
+        # Tip add karo
+        update_bal(uid, amt)
+        await message.reply_text(f"🎁 **Tip Received!**\n\nAapko ₹{amt} ka tip mila hai. Balance mein add ho gaya!")
+        
+    except Exception as e:
+        await message.reply_text(f"❌ Error: {str(e)}")
+
 # Admin Command
 @app.on_message(filters.command("admin") & filters.user(ADMIN_ID))
 async def admin_command(client, message):
@@ -157,7 +178,6 @@ async def callbacks(client, query):
         res = "s" if dice <= 3 else "b"
         
         if data.split("_")[1] == res:
-            # Commission Logic
             if amt < 10:
                 win_amt = amt - 1
             else:
@@ -192,7 +212,6 @@ async def callbacks(client, query):
         user_states[uid] = {"action": "withdraw_amount"}
         await query.message.edit_text("💸 **Withdraw**\n\nKitne rupaye withdraw karne hain? (Sirf number type karein, jaise: 50)")
 
-    # Admin Approve/Reject Actions
     elif data.startswith("approve_") or data.startswith("reject_"):
         action, t_uid, amt = data.split("_")
         t_uid = int(t_uid)
@@ -206,7 +225,6 @@ async def callbacks(client, query):
             await query.message.edit_text(f"❌ Rejected! User `{t_uid}` ki request reject kar di gayi.")
             await client.send_message(t_uid, f"❌ Aapki request reject kar di gayi.")
 
-# Message Handler (Amount aur UTR/UPI ke liye)
 @app.on_message(filters.text & filters.private)
 async def handle_text(client, message):
     uid = message.from_user.id
@@ -217,7 +235,6 @@ async def handle_text(client, message):
 
     state = user_states[uid].get("action")
 
-    # Deposit Amount
     if state == "deposit_amount":
         try:
             amt = float(text)
@@ -234,7 +251,6 @@ async def handle_text(client, message):
         except:
             await message.reply_text("❌ Galat number. Sirf amount type karein (jaise: 100).")
 
-    # Deposit UTR
     elif state == "deposit_utr":
         amt = user_states[uid]["amount"]
         if text.isdigit() and len(text) >= 10:
@@ -248,7 +264,6 @@ async def handle_text(client, message):
         else:
             await message.reply_text("❌ Galat UTR. 12-digit UTR type karein.")
 
-    # Withdraw Amount
     elif state == "withdraw_amount":
         try:
             amt = float(text)
@@ -265,7 +280,6 @@ async def handle_text(client, message):
         except:
             await message.reply_text("❌ Galat number. Sirf amount type karein (jaise: 50).")
 
-    # Withdraw UPI
     elif state == "withdraw_upi":
         amt = user_states[uid]["amount"]
         if "@" in text and " " not in text:
