@@ -18,9 +18,9 @@ PAYEE_NAME = "Aaditya"
 DATABASE_URL = "postgresql://dice_db_bfwd_user:6076A2JDlSemomGwUgZHmlS5T7eUTLw2@dpg-dc79j440916s73f1385g-a.ohio-postgres.render.com/dice_db_bfwd"
 
 # ================= HARDCODED CHANNEL =================
-# Aapka Channel Link aur ID yahan add kar diya hai
 HARDCODED_CHANNEL_LINK = "https://t.me/+r8-Q7Ggxh31kOGNl"
-HARDCODED_CHANNEL_ID = "-1005668494166"
+# Yahan ID ko INT (integer) me daala hai, bina quotes ke
+HARDCODED_CHANNEL_ID = -1005668494166 
 # =====================================================
 
 # ================= WEB SERVER =================
@@ -96,8 +96,8 @@ user_states = {}
 
 async def check_join(client, uid):
     try:
-        # Seedha hardcoded channel ID check karega
-        member = await client.get_chat_member(int(HARDCODED_CHANNEL_ID), uid)
+        # Check member
+        member = await client.get_chat_member(HARDCODED_CHANNEL_ID, uid)
         if member.status in ["member", "administrator", "creator"]:
             return True
         return False
@@ -139,7 +139,7 @@ async def verify_join_callback(client, query):
         ]
         await query.message.reply_text(f"✅ **Verified!**\n\n🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
     else:
-        await query.answer("❌ Aapne abhi tak channel join nahi kiya!", show_alert=True)
+        await query.answer("❌ Aapne abhi tak channel join nahi kiya ya Request accept nahi hui!", show_alert=True)
 
 # --- ADMIN COMMAND ---
 @app.on_message(filters.command("admin") & filters.user(ADMIN_ID))
@@ -156,7 +156,6 @@ async def callbacks(client, query):
     uid = query.from_user.id
     data = query.data
 
-    # Admin Check
     if data.startswith("admin_") and uid != ADMIN_ID:
         await query.answer("❌ Yeh sirf Admin ke liye hai!", show_alert=True)
         return
