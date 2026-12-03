@@ -40,7 +40,8 @@ def init_db():
         cur = conn.cursor()
         cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance REAL DEFAULT 0, upi TEXT DEFAULT '')''')
         cur.execute('''CREATE TABLE IF NOT EXISTS withdraws (id SERIAL PRIMARY KEY, user_id BIGINT, amount REAL, status TEXT DEFAULT 'Pending')''')
-        cur.execute('''CREATE TABLE IF NOT EXISTS channels (id SERIAL PRIMARY KEY, channel_id TEXT UNIQUE)''')
+        # Table me channel_link aur channel_id dono add kar diye
+        cur.execute('''CREATE TABLE IF NOT EXISTS channels (id SERIAL PRIMARY KEY, channel_link TEXT, channel_id TEXT UNIQUE)''')
         conn.commit()
         conn.close()
         print("Database initialized successfully.")
@@ -90,9 +91,6 @@ app = Client("my_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in
 user_states = {}
 
 async def check_join(client, uid):
-    # 1. Admin ko join nahi karna padega
-    if uid == ADMIN_ID: return True
-    
     conn = get_db()
     if not conn: return True
     cur = conn.cursor()
@@ -100,15 +98,16 @@ async def check_join(client, uid):
     channels = cur.fetchall()
     conn.close()
 
-    if not channels: return True # Agar koi channel add nahi hai
+    if not channels: return True
 
+    # Sabko join karna padega (Admin bhi)
     for ch in channels:
         try:
             member = await client.get_chat_member(int(ch[0]), uid)
-            # 2. Jo pehle se member ya admin hai, usko allow karo
             if member.status not in ["member", "administrator", "creator"]:
                 return False
         except:
+            # Agar bot admin nahi hai ya ID galat hai, toh error dega. Par user ko rokna nahi hai
             continue
     return True
 
@@ -117,20 +116,18 @@ async def start(client, message):
     uid = message.from_user.id
     update_bal(uid, 0)
     
+    # 3. Left hone par bolega Join karein, warna Verify
     if not await check_join(client, uid):
         conn = get_db()
         cur = conn.cursor()
-        cur.execute("SELECT channel_id FROM channels")
+        cur.execute("SELECT channel_link FROM channels")
         chs = cur.fetchall()
         conn.close()
         
         buttons = []
         for ch in chs:
-            try:
-                chat = await client.get_chat(int(ch[0]))
-                link = await client.export_chat_invite_link(int(ch[0]))
-                buttons.append([InlineKeyboardButton(f"📢 Join {chat.title}", url=link)])
-            except: pass
+            if ch[0]:
+                buttons.append([InlineKeyboardButton("📢 Join Channel", url=ch[0])])
         buttons.append([InlineKeyboardButton("✅ Verify / Try Again", callback_data="verify_join")])
         
         await message.reply_text("⚠️ **Bot use karne ke liye pehle Channel join karein!**", reply_markup=InlineKeyboardMarkup(buttons))
@@ -179,24 +176,26 @@ async def callbacks(client, query):
     if data == "admin_manage_channels":
         conn = get_db()
         cur = conn.cursor()
-        cur.execute("SELECT id, channel_id FROM channels")
+        cur.execute("SELECT id, channel_link, channel_id FROM channels")
         channels = cur.fetchall()
         conn.close()
         
         text = "📢 **Your Channels:**\n\n"
         buttons = []
         for ch in channels:
-            text += f"ID: `{ch[1]}`\n"
-            buttons.append([InlineKeyboardButton(f"❌ Remove {ch[1]}", callback_data=f"admin_rm_ch_{ch[1]}")])
+            text += f"ID: `{ch[2]}`\n"
+            buttons.append([InlineKeyboardButton(f"❌ Remove {ch[2]}", callback_data=f"admin_rm_ch_{ch[2]}")])
         
-        buttons.append([InlineKeyboardButton("➕ Add New Channel", callback_data="admin_add_ch")])
+        buttons.append([InlineKeyboardButton("➕ Add New Channel", callback_data="admin_add_ch_link")])
         buttons.append([InlineKeyboardButton("🔙 Back", callback_data="admin_back")])
         await query.message.edit_text(text if channels else "Koi channel nahi hai. Add karein:", reply_markup=InlineKeyboardMarkup(buttons))
 
-    elif data == "admin_add_ch":
-        user_states[uid] = {"action": "admin_add_ch_id"}
-        await query.message.edit_text("📢 **Channel ID daalein** (jaise: -1001234567890):")
+    # 1. Pehle Link mangega
+    elif data == "admin_add_ch_link":
+        user_states[uid] = {"action": "admin_add_ch_link_state"}
+        await query.message.edit_text("📢 **Channel ka Invite Link daalein** (jaise: https://t.me/+abcd):")
 
+    # 2. Fir ID mangega
     elif data.startswith("admin_rm_ch_"):
         ch_id = data.split("_")[3]
         conn = get_db()
@@ -360,13 +359,23 @@ async def handle_text(client, message):
 
     state = user_states[uid].get("action")
 
-    if state == "admin_add_ch_id":
+    # Channel Add: Step 1 (Link)
+    if state == "admin_add_ch_link_state":
+        if "t.me" in text:
+            user_states[uid] = {"action": "admin_add_ch_id_state", "link": text}
+            await message.reply_text("✅ Link saved! Ab **Channel ID** daalein (jaise: -1001234567890):")
+        else:
+            await message.reply_text("❌ Galat link. (https://t.me/... format me daalein)")
+
+    # Channel Add: Step 2 (ID)
+    elif state == "admin_add_ch_id_state":
         try:
             ch_id = int(text)
             chat = await client.get_chat(ch_id)
+            link = user_states[uid]["link"]
             conn = get_db()
             cur = conn.cursor()
-            cur.execute("INSERT INTO channels (channel_id) VALUES (%s) ON CONFLICT DO NOTHING", (str(ch_id),))
+            cur.execute("INSERT INTO channels (channel_link, channel_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (link, str(ch_id)))
             conn.commit()
             conn.close()
             await message.reply_text(f"✅ Channel `{chat.title}` add ho gaya!")
