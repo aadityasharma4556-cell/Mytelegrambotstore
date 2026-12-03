@@ -16,8 +16,6 @@ BOT_TOKEN = "9098871491:AAF0mdD_ZFl7XcrMTvLNA-x_vBCkXol5bYE"
 ADMIN_ID = 8842182370
 ADMIN_UPI = "Aadityasharma@nyes"
 PAYEE_NAME = "Aaditya"
-
-# TUMHARA DATABASE URL (Yahan apna Render wala naya URL daal lena agar error aaye)
 DATABASE_URL = "postgresql://dice_db_bfwd_user:6076A2JDlSemomGwUgZHmlS5T7eUTLw2@dpg-dc79j440916s73f1385g-a.ohio-postgres.render.com/dice_db_bfwd"
 # =================================================
 
@@ -137,6 +135,75 @@ async def start_cmd(client, message):
         f"🎲 **Betting Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:",
         reply_markup=InlineKeyboardMarkup(main_menu_buttons())
     )
+
+# ---------- TIP COMMAND (REPLY & ID DONO SE CHALEGA) ----------
+@app.on_message(filters.command("tip"))
+async def tip_cmd(client, message):
+    args = message.text.split()
+    
+    # Condition 1: Agar kisi message par reply kiya hai
+    if message.reply_to_message:
+        target_user = message.reply_to_message.from_user
+        if target_user.id == message.from_user.id:
+            await message.reply_text("❌ Aap khud ko tip nahi de sakte!")
+            return
+        if target_user.is_bot:
+            await message.reply_text("❌ Bot ko tip nahi de sakte!")
+            return
+            
+        try:
+            amt = float(args[1])
+            target_id = target_user.id
+            target_name = target_user.first_name
+        except:
+            await message.reply_text("❌ Galat format! Sahi tarika: Kisi ke message ko reply karke `/tip 10` likhein.")
+            return
+            
+    # Condition 2: Agar direct User ID daali hai (Private chat me)
+    elif len(args) == 3:
+        try:
+            target_id = int(args[1])
+            amt = float(args[2])
+            target_name = f"User {target_id}"
+        except:
+            await message.reply_text("❌ Galat format! Sahi tarika: `/tip <User_ID> <Amount>`\nExample: `/tip 12345678 50`")
+            return
+    else:
+        await message.reply_text(
+            "❌ **Tip kaise dein?**\n\n"
+            "1️⃣ **Reply karke:** Kisi ke message par reply karein aur likhein `/tip 10`\n"
+            "2️⃣ **User ID se (Private me):** `/tip 12345678 50` (User ID aur Amount ke saath)"
+        )
+        return
+
+    # Amount Check aur Balance Transfer
+    if amt <= 0:
+        await message.reply_text("❌ Amount 0 se zyada hona chahiye.")
+        return
+        
+    sender_bal = get_bal(message.from_user.id)
+    if sender_bal < amt:
+        await message.reply_text(f"❌ Aapke paas balance kam hai. Aapka balance: ₹{sender_bal}")
+        return
+        
+    if target_id == message.from_user.id:
+        await message.reply_text("❌ Aap khud ko tip nahi de sakte!")
+        return
+
+    # Transfer
+    update_bal(message.from_user.id, -amt)
+    update_bal(target_id, amt)
+    
+    await message.reply_text(
+        f"🎁 **Tip Successful!**\n\n"
+        f"👤 **{message.from_user.first_name}** ne **{target_name}** ko ₹{amt} ka tip diya!"
+    )
+    
+    # Target user ko DM me notification
+    try:
+        await client.send_message(target_id, f"🎁 **Tip Received!**\n\n{message.from_user.first_name} ne aapko ₹{amt} ka tip diya hai!\n💰 Ab aapka balance badh gaya hai.")
+    except:
+        pass
 
 # ---------- ADMIN COMMAND ----------
 @app.on_message(filters.command("admin") & filters.user(ADMIN_ID))
@@ -404,7 +471,7 @@ async def callbacks(client, query):
             except: pass
 
 # ---------- TEXT HANDLER ----------
-@app.on_message(filters.text & ~filters.command(["start", "admin"]))
+@app.on_message(filters.text & ~filters.command(["start", "admin", "tip"]))
 async def handle_text(client, message):
     uid = message.from_user.id
     text = message.text.strip()
