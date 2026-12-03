@@ -40,7 +40,6 @@ def init_db():
         cur = conn.cursor()
         cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance REAL DEFAULT 0, upi TEXT DEFAULT '')''')
         cur.execute('''CREATE TABLE IF NOT EXISTS withdraws (id SERIAL PRIMARY KEY, user_id BIGINT, amount REAL, status TEXT DEFAULT 'Pending')''')
-        # Table me channel_link aur channel_id dono add kar diye
         cur.execute('''CREATE TABLE IF NOT EXISTS channels (id SERIAL PRIMARY KEY, channel_link TEXT, channel_id TEXT UNIQUE)''')
         conn.commit()
         conn.close()
@@ -100,14 +99,12 @@ async def check_join(client, uid):
 
     if not channels: return True
 
-    # Sabko join karna padega (Admin bhi)
     for ch in channels:
         try:
             member = await client.get_chat_member(int(ch[0]), uid)
             if member.status not in ["member", "administrator", "creator"]:
                 return False
         except:
-            # Agar bot admin nahi hai ya ID galat hai, toh error dega. Par user ko rokna nahi hai
             continue
     return True
 
@@ -116,7 +113,6 @@ async def start(client, message):
     uid = message.from_user.id
     update_bal(uid, 0)
     
-    # 3. Left hone par bolega Join karein, warna Verify
     if not await check_join(client, uid):
         conn = get_db()
         cur = conn.cursor()
@@ -172,7 +168,11 @@ async def callbacks(client, query):
     uid = query.from_user.id
     data = query.data
 
-    # ADMIN CHANNEL MANAGE
+    # 1. SABSE PEHLE CHECK KARO KI ADMIN HAI YA NAHI
+    if data.startswith("admin_") and uid != ADMIN_ID:
+        await query.answer("❌ Yeh sirf Admin ke liye hai!", show_alert=True)
+        return
+
     if data == "admin_manage_channels":
         conn = get_db()
         cur = conn.cursor()
@@ -190,12 +190,10 @@ async def callbacks(client, query):
         buttons.append([InlineKeyboardButton("🔙 Back", callback_data="admin_back")])
         await query.message.edit_text(text if channels else "Koi channel nahi hai. Add karein:", reply_markup=InlineKeyboardMarkup(buttons))
 
-    # 1. Pehle Link mangega
     elif data == "admin_add_ch_link":
         user_states[uid] = {"action": "admin_add_ch_link_state"}
         await query.message.edit_text("📢 **Channel ka Invite Link daalein** (jaise: https://t.me/+abcd):")
 
-    # 2. Fir ID mangega
     elif data.startswith("admin_rm_ch_"):
         ch_id = data.split("_")[3]
         conn = get_db()
@@ -359,7 +357,6 @@ async def handle_text(client, message):
 
     state = user_states[uid].get("action")
 
-    # Channel Add: Step 1 (Link)
     if state == "admin_add_ch_link_state":
         if "t.me" in text:
             user_states[uid] = {"action": "admin_add_ch_id_state", "link": text}
@@ -367,7 +364,6 @@ async def handle_text(client, message):
         else:
             await message.reply_text("❌ Galat link. (https://t.me/... format me daalein)")
 
-    # Channel Add: Step 2 (ID)
     elif state == "admin_add_ch_id_state":
         try:
             ch_id = int(text)
