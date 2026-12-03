@@ -1,5 +1,4 @@
 import os
-import random
 import qrcode
 from io import BytesIO
 from pyrogram import Client, filters
@@ -82,13 +81,7 @@ app = Client("my_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in
 user_states = {}
 
 # ---------- BUTTONS ----------
-def group_menu_buttons():
-    return [
-        [InlineKeyboardButton("🎮 Play Dice", callback_data="play_menu")],
-        [InlineKeyboardButton("🆘 Support", callback_data="support")],
-    ]
-
-def private_menu_buttons():
+def main_menu_buttons():
     return [
         [InlineKeyboardButton("🎮 Play Dice", callback_data="play_menu")],
         [InlineKeyboardButton("💰 Deposit", callback_data="deposit"), InlineKeyboardButton("💸 Withdraw", callback_data="withdraw")],
@@ -102,31 +95,19 @@ def admin_menu_buttons():
         [InlineKeyboardButton("👥 All Users", callback_data="admin_users"), InlineKeyboardButton("⏳ Pending Withdraws", callback_data="admin_pending")]
     ]
 
-# ---------- START ----------
-@app.on_message(filters.command("start") & filters.private)
-async def start_private(client, message):
+# ---------- START COMMAND (Har jagah chalega) ----------
+@app.on_message(filters.command("start"))
+async def start_cmd(client, message):
     uid = message.from_user.id
     update_bal(uid, 0)
     bal = get_bal(uid)
     await message.reply_text(
         f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:",
-        reply_markup=InlineKeyboardMarkup(private_menu_buttons())
+        reply_markup=InlineKeyboardMarkup(main_menu_buttons())
     )
 
-@app.on_message(filters.command("start") & filters.group)
-async def start_group(client, message):
-    uid = message.from_user.id
-    update_bal(uid, 0)
-    bal = get_bal(uid)
-    await message.reply_text(
-        f"🎲 **Dice Game**\n\n"
-        f"💰 **{message.from_user.first_name}** ka Balance: ₹{bal}\n\n"
-        f"👇 Neeche se game khelein:",
-        reply_markup=InlineKeyboardMarkup(group_menu_buttons())
-    )
-
-# ---------- ADMIN (DM ONLY) ----------
-@app.on_message(filters.command("admin") & filters.private & filters.user(ADMIN_ID))
+# ---------- ADMIN COMMAND (Har jagah chalega) ----------
+@app.on_message(filters.command("admin") & filters.user(ADMIN_ID))
 async def admin_command(client, message):
     await message.reply_text("👑 **Admin Panel**\n\nKya karna hai?", reply_markup=InlineKeyboardMarkup(admin_menu_buttons()))
 
@@ -135,31 +116,18 @@ async def admin_command(client, message):
 async def callbacks(client, query):
     uid = query.from_user.id
     data = query.data
-    is_private = (query.message.chat.type == "private")
 
-    # Admin buttons: only DM + only admin
-    if data.startswith("admin_"):
-        if not is_private or uid != ADMIN_ID:
-            await query.answer("❌ Yeh sirf Admin DM mein kaam karta hai!", show_alert=True)
-            return
-
-    # Deposit/Withdraw/History group mein block
-    if data in ["deposit", "withdraw", "history"] and not is_private:
-        await query.answer("❌ Private chat mein karein!", show_alert=True)
-        try:
-            await client.send_message(uid, "💰 Deposit/Withdraw ke liye yahan karein: /start")
-        except:
-            pass
+    # Admin buttons check
+    if data.startswith("admin_") and uid != ADMIN_ID:
+        await query.answer("❌ Yeh sirf Admin ke liye hai!", show_alert=True)
         return
 
     # ---------- SUPPORT ----------
     if data == "support":
         user_states[uid] = {"action": "support_ticket"}
-        await query.message.edit_text(
-            "🆘 **Support**\n\nKripya apni problem type karein. Aapka message direct Admin ko jayega."
-        )
+        await query.message.edit_text("🆘 **Support**\n\nKripya apni problem type karein. Aapka message direct Admin ko jayega.")
 
-    # ---------- ADMIN ----------
+    # ---------- ADMIN ACTIONS ----------
     elif data == "admin_add_bal":
         user_states[uid] = {"action": "admin_add_bal_uid"}
         await query.message.edit_text("📝 Kis user ko balance dena hai? **User ID** type karein:")
@@ -197,28 +165,11 @@ async def callbacks(client, query):
     # ---------- DICE GAME ----------
     elif data == "play_menu":
         bal = get_bal(uid)
-        buttons = [
-            [InlineKeyboardButton("✏️ Custom Amount", callback_data="custom_bet")],
-            [InlineKeyboardButton("🔙 Back", callback_data="back")]
-        ]
+        user_states[uid] = {"action": "bet_amount_input"}
         await query.message.edit_text(
             f"🎮 **Dice Game**\n\n💰 Balance: ₹{bal}\n\n"
-            f"**Apna bet amount type karein** (koi bhi amount, no minimum):",
-            reply_markup=InlineKeyboardMarkup(buttons)
+            f"**Apna bet amount type karein** (koi bhi amount):"
         )
-        # User ko text input mode mein daalo
-        user_states[uid] = {"action": "bet_amount_input"}
-
-    elif data == "custom_bet":
-        bal = get_bal(uid)
-        user_states[uid] = {"action": "bet_amount_input"}
-        await query.message.edit_text(
-            f"✏️ **Custom Bet**\n\n💰 Balance: ₹{bal}\n\n"
-            f"Kitne rupaye ka bet lagana hai? **Sirf number type karein** (jaise: 7, 50, 100):"
-        )
-
-    # ---------- BET AMOUNT RECEIVED (text handler se aayega) ----------
-    # roll_s / roll_b ab direct text se nahi, bet_amount_input ke baad dikhega
 
     elif data in ["roll_s", "roll_b"]:
         if uid not in user_states or "bet_amt" not in user_states[uid]:
@@ -231,7 +182,7 @@ async def callbacks(client, query):
         res = "s" if dice_value <= 3 else "b"
 
         if data.split("_")[1] == res:
-            win_amt = amt * 2  # 2x payout
+            win_amt = amt * 2
             update_bal(uid, win_amt)
             msg = f"🎲 **Dice: {dice_value}**\n\n🎉 **{query.from_user.first_name} Jeet Gaya!**\n💰 ₹{win_amt} add hue."
             status_msg = "Jeeta"
@@ -242,7 +193,6 @@ async def callbacks(client, query):
             status_msg = "Haara"
             amount_final = -amt
 
-        # Update Channel
         try:
             user_mention = f"@{query.from_user.username}" if query.from_user.username else query.from_user.first_name
             await client.send_message(UPDATE_CHANNEL,
@@ -265,16 +215,10 @@ async def callbacks(client, query):
 
     elif data == "back":
         bal = get_bal(uid)
-        if is_private:
-            await query.message.edit_text(
-                f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:",
-                reply_markup=InlineKeyboardMarkup(private_menu_buttons())
-            )
-        else:
-            await query.message.edit_text(
-                f"🎲 **Dice Game**\n\n💰 **{query.from_user.first_name}** ka Balance: ₹{bal}\n\n👇 Khelein:",
-                reply_markup=InlineKeyboardMarkup(group_menu_buttons())
-            )
+        await query.message.edit_text(
+            f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:",
+            reply_markup=InlineKeyboardMarkup(main_menu_buttons())
+        )
 
     elif data == "history":
         conn = get_db(); cur = conn.cursor()
@@ -287,6 +231,7 @@ async def callbacks(client, query):
         for h in history: text += f"₹{h[0]} - **{h[1]}**\n"
         await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]]))
 
+    # ---------- DEPOSIT / WITHDRAW ----------
     elif data == "deposit":
         user_states[uid] = {"action": "deposit_amount"}
         await query.message.edit_text("💰 **Deposit**\n\nKitne rupaye add karne hain? (Sirf number type karein):")
@@ -297,11 +242,11 @@ async def callbacks(client, query):
             await query.answer("❌ Balance 0 hai, withdraw nahi kar sakte!", show_alert=True)
             return
         user_states[uid] = {"action": "withdraw_amount"}
-        await query.message.edit_text(f"💸 **Withdraw**\n\n💰 Balance: ₹{bal}\n\nKitne rupaye withdraw karne hain? (Sirf number type karein):")
+        await query.message.edit_text(f"💸 **Withdraw**\n\n💰 Balance: ₹{bal}\n\nKitne rupaye withdraw karne hain? (Sirf number):")
 
+    # ---------- ADMIN APPROVAL ----------
     elif data.startswith("w_app_"):
-        if uid != ADMIN_ID:
-            await query.answer("❌ Sirf Admin!", show_alert=True); return
+        if uid != ADMIN_ID: return
         _, t_uid, amt = data.split("_")
         t_uid = int(t_uid); amt = float(amt)
         update_bal(t_uid, amt)
@@ -313,8 +258,7 @@ async def callbacks(client, query):
         except: pass
 
     elif data.startswith("approve_") or data.startswith("reject_"):
-        if uid != ADMIN_ID:
-            await query.answer("❌ Sirf Admin!", show_alert=True); return
+        if uid != ADMIN_ID: return
         action, t_uid, amt = data.split("_")
         t_uid = int(t_uid); amt = float(amt)
         if action == "approve":
@@ -333,15 +277,14 @@ async def callbacks(client, query):
             try: await client.send_message(t_uid, f"❌ Request reject ho gayi.")
             except: pass
 
-# ---------- TEXT HANDLER (PRIVATE ONLY) ----------
-@app.on_message(filters.text & filters.private & ~filters.command(["start", "admin"]))
+# ---------- TEXT HANDLER (Ab PRIVATE ka filter hata diya) ----------
+@app.on_message(filters.text & ~filters.command(["start", "admin"]))
 async def handle_text(client, message):
     uid = message.from_user.id
     text = message.text.strip()
     if uid not in user_states: return
     state = user_states[uid].get("action")
 
-    # ---------- BET AMOUNT INPUT ----------
     if state == "bet_amount_input":
         try:
             amt = float(text)
@@ -362,7 +305,7 @@ async def handle_text(client, message):
                 reply_markup=InlineKeyboardMarkup(buttons)
             )
         except:
-            await message.reply_text("❌ Galat number. Sirf number type karein (jaise: 10)")
+            await message.reply_text("❌ Galat number. Sirf number type karein.")
 
     elif state == "support_ticket":
         user_mention = f"@{message.from_user.username}" if message.from_user.username else message.from_user.first_name
