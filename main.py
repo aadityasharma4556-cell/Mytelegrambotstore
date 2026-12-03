@@ -1,5 +1,7 @@
 import os
 import random
+import qrcode
+from io import BytesIO
 from pyrogram import Client, filters
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 import psycopg2
@@ -151,25 +153,32 @@ async def callbacks(client, query):
         if bal < 5:
             await query.answer("❌ Min ₹5 chahiye!", show_alert=True)
             return
-        # User se UPI maange
         await query.message.edit_text("💸 **Withdraw**\n\nApni UPI ID type karein (jaise: yourname@paytm)")
 
-# Naya handler UPI receive karne ke liye
+# Withdraw UPI receive karne aur QR bhejne ke liye
 @app.on_message(filters.text & filters.private)
 async def handle_upi(client, message):
     uid = message.from_user.id
     text = message.text.strip()
     
-    # Agar text mein @ hai aur space nahi hai, to UPI maan lo
-    if "@" in text and " " not in text and "." in text.split("@")[1]:
+    if "@" in text and " " not in text:
         set_upi(uid, text)
         bal = get_bal(uid)
         
         if bal < 5:
             await message.reply_text("❌ Min ₹5 balance chahiye.")
             return
-            
-        await client.send_message(ADMIN_ID, f"🚨 **WITHDRAW REQUEST**\nUser: `{uid}`\nAmt: ₹{bal}\nUPI: `{text}`")
+        
+        # Admin ko message aur QR bhejna
+        # Yahan hum user ki UPI se QR bana rahe hain
+        qr_data = f"upi://pay?pa={text}&pn=User&cu=INR"
+        qr = qrcode.make(qr_data)
+        bio = BytesIO()
+        bio.name = 'qr.png'
+        qr.save(bio, 'PNG')
+        bio.seek(0)
+        
+        await client.send_photo(ADMIN_ID, photo=bio, caption=f"🚨 **WITHDRAW REQUEST**\nUser: `{uid}`\nAmt: ₹{bal}\nUPI: `{text}`\n\nIs UPI par payment karein.")
         await message.reply_text(f"✅ Request bhej di gayi. ₹{bal} approve hone par aayega.")
 
 # ================= START =================
