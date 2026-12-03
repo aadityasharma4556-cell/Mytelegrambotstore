@@ -9,11 +9,11 @@ from threading import Thread
 # ================= CONFIG =================
 API_ID = 36521853
 API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0"
-BOT_TOKEN = "9098871491:AAF0mdD_ZFl7XcrMTvLNA-x_vBCkXol5bYE" # Yahan naya token daalein
+BOT_TOKEN = "9068348480:AAHXSY0spKToPR8HQWTca2u3X3_0MTpkNmk" # Yahan naya token daalein
 ADMIN_ID = 8842182370 
 DATABASE_URL = "postgresql://dice_db_bfwd_user:6076A2JDlSemomGwUgZHmlS5T7eUTLw2@dpg-dc79j440916s73f1385g-a.ohio-postgres.render.com/dice_db_bfwd"
 
-# ================= WEB SERVER (Render ke liye) =================
+# ================= WEB SERVER =================
 web_app = Flask(__name__)
 
 @web_app.route('/')
@@ -36,15 +36,13 @@ def init_db():
     conn = get_db()
     if conn:
         cur = conn.cursor()
-        cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance REAL DEFAULT 0)''')
+        cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance REAL DEFAULT 0, upi TEXT DEFAULT '')''')
         conn.commit()
         conn.close()
         print("Database initialized successfully.")
 
 def get_bal(uid):
-    # Admin ka balance unlimited rahega
-    if uid == ADMIN_ID: return 9999999.0 
-
+    if uid == ADMIN_ID: return 9999999.0 # Admin unlimited
     conn = get_db()
     if not conn: return 0.0
     cur = conn.cursor()
@@ -54,8 +52,7 @@ def get_bal(uid):
     return res[0] if res else 0.0
 
 def update_bal(uid, amt):
-    if uid == ADMIN_ID: return # Admin ka balance nahi badlega
-
+    if uid == ADMIN_ID: return
     conn = get_db()
     if not conn: return
     cur = conn.cursor()
@@ -64,24 +61,33 @@ def update_bal(uid, amt):
     conn.commit()
     conn.close()
 
-def create_user(uid):
+def get_upi(uid):
     conn = get_db()
-    if conn:
-        cur = conn.cursor()
-        cur.execute("INSERT INTO users (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (uid,))
-        conn.commit()
-        conn.close()
+    if not conn: return ""
+    cur = conn.cursor()
+    cur.execute("SELECT upi FROM users WHERE user_id=%s", (uid,))
+    res = cur.fetchone()
+    conn.close()
+    return res[0] if res else ""
+
+def set_upi(uid, upi):
+    conn = get_db()
+    if not conn: return
+    cur = conn.cursor()
+    cur.execute("INSERT INTO users (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (uid,))
+    cur.execute("UPDATE users SET upi=%s WHERE user_id=%s", (upi, uid))
+    conn.commit()
+    conn.close()
 
 init_db()
 
 # ================= BOT LOGIC =================
 app = Client("my_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
 
-# Start Command
 @app.on_message(filters.command("start"))
 async def start(client, message):
     uid = message.from_user.id
-    create_user(uid)
+    update_bal(uid, 0)
     bal = get_bal(uid)
     
     buttons = [
@@ -90,35 +96,20 @@ async def start(client, message):
     ]
     await message.reply_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
 
-# Tip Command (Admin Only)
 @app.on_message(filters.command("tip") & filters.user(ADMIN_ID))
 async def tip_command(client, message):
     if not message.reply_to_message:
-        await message.reply_text("⚠️ Kisi ka message reply karein aur `/tip 20rs` likhein.")
+        await message.reply_text("⚠️ Kisi ka message reply karein aur `/tip 20` likhein.")
         return
-
     target_uid = message.reply_to_message.from_user.id
-    create_user(target_uid)
-
     try:
         args = message.text.split()
-        if len(args) < 2: 
-            await message.reply_text("⚠️ Amount likhein. Jaise: `/tip 20`")
-            return
-        
-        amt_str = args[1].lower().replace("rs", "").strip()
-        amt = float(amt_str)
-
-        if amt <= 0:
-            await message.reply_text("❌ Amount 0 se bada hona chahiye.")
-            return
-
+        amt = float(args[1].lower().replace("rs", "").strip())
         update_bal(target_uid, amt)
         await message.reply_text(f"✅ **₹{amt}** add ho gaye user `{target_uid}` ke balance mein.")
-    except Exception as e:
+    except:
         await message.reply_text("❌ Format galat hai. `/tip 20` try karein.")
 
-# Callback Handler
 @app.on_callback_query()
 async def callbacks(client, query):
     uid = query.from_user.id
@@ -136,14 +127,12 @@ async def callbacks(client, query):
         if bal < 5: return
         dice = random.randint(1, 6)
         res = "s" if dice <= 3 else "b"
-        
         if data == res:
             update_bal(uid, 5)
             msg = f"🎲 Dice: {dice}\n🎉 Jeete! ₹5 add."
         else:
             update_bal(uid, -5)
             msg = f"🎲 Dice: {dice}\n❌ Hare! ₹5 kate."
-        
         buttons = [[InlineKeyboardButton("🔙 Back", callback_data="back")]]
         await query.message.edit_text(msg, reply_markup=InlineKeyboardMarkup(buttons))
 
@@ -162,9 +151,26 @@ async def callbacks(client, query):
         if bal < 5:
             await query.answer("❌ Min ₹5 chahiye!", show_alert=True)
             return
-        update_bal(uid, -bal)
-        await client.send_message(ADMIN_ID, f"🚨 **WITHDRAW**\nUser: `{uid}`\nAmt: ₹{bal}")
-        await query.message.edit_text(f"✅ Request aaya. ₹{bal} bheja jayega.")
+        # User se UPI maange
+        await query.message.edit_text("💸 **Withdraw**\n\nApni UPI ID type karein (jaise: yourname@paytm)")
+
+# Naya handler UPI receive karne ke liye
+@app.on_message(filters.text & filters.private)
+async def handle_upi(client, message):
+    uid = message.from_user.id
+    text = message.text.strip()
+    
+    # Agar text mein @ hai aur space nahi hai, to UPI maan lo
+    if "@" in text and " " not in text and "." in text.split("@")[1]:
+        set_upi(uid, text)
+        bal = get_bal(uid)
+        
+        if bal < 5:
+            await message.reply_text("❌ Min ₹5 balance chahiye.")
+            return
+            
+        await client.send_message(ADMIN_ID, f"🚨 **WITHDRAW REQUEST**\nUser: `{uid}`\nAmt: ₹{bal}\nUPI: `{text}`")
+        await message.reply_text(f"✅ Request bhej di gayi. ₹{bal} approve hone par aayega.")
 
 # ================= START =================
 if __name__ == "__main__":
