@@ -17,7 +17,7 @@ ADMIN_UPI = "Aadityasharma@nyes"
 PAYEE_NAME = "Aaditya"
 DATABASE_URL = "postgresql://dice_db_bfwd_user:6076A2JDlSemomGwUgZHmlS5T7eUTLw2@dpg-dc79j440916s73f1385g-a.ohio-postgres.render.com/dice_db_bfwd"
 
-# Update Channel ka Username ya ID yahan daalein
+# Yahan apna Update Channel ID ya Username daalein (jaise: -1001234567890 ya @MyChannel)
 UPDATE_CHANNEL = "@BETING_KING_01" 
 # =================================================
 
@@ -92,15 +92,6 @@ init_db()
 app = Client("my_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
 user_states = {}
 
-GAMES = {
-    "dice": "🎲",
-    "dart": "🎯",
-    "bowling": "🎳",
-    "football": "⚽",
-    "basketball": "🏀",
-    "slots": "🎰"
-}
-
 @app.on_message(filters.command("start"))
 async def start(client, message):
     uid = message.from_user.id
@@ -108,12 +99,12 @@ async def start(client, message):
     bal = get_bal(uid)
     
     buttons = [
-        [InlineKeyboardButton("🎮 Play Games", callback_data="play_menu")],
+        [InlineKeyboardButton("🎮 Play Dice", callback_data="play_menu")],
         [InlineKeyboardButton("💰 Deposit", callback_data="deposit"), InlineKeyboardButton("💸 Withdraw", callback_data="withdraw")],
         [InlineKeyboardButton("📜 Withdraw History", callback_data="history")],
         [InlineKeyboardButton("🆘 Support (SOS)", callback_data="support")]
     ]
-    await message.reply_text(f"🎰 **Multi-Game Bot**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
+    await message.reply_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
 
 # --- ADMIN COMMAND ---
 @app.on_message(filters.command("admin") & filters.user(ADMIN_ID))
@@ -134,8 +125,11 @@ async def callbacks(client, query):
         await query.answer("❌ Yeh sirf Admin ke liye hai!", show_alert=True)
         return
 
-    if data == "support":
-        await query.message.edit_text("🆘 **Support**\n\nKripya apni problem type karein. Aapka message direct Admin ko jayega.")
+    # SOS Support Logic
+    elif data == "support":
+        await query.message.edit_text(
+            "🆘 **Support**\n\nKripya apni problem type karein. Aapka message direct Admin ko jayega."
+        )
         user_states[uid] = {"action": "support_ticket"}
 
     elif data == "admin_add_bal":
@@ -180,103 +174,52 @@ async def callbacks(client, query):
         ]
         await query.message.edit_text("👑 **Admin Panel**\n\nKya karna hai?", reply_markup=InlineKeyboardMarkup(buttons))
 
-    # --- GAMES MENU ---
+    # DICE / USER CALLBACKS
     elif data == "play_menu":
-        buttons = []
-        game_keys = list(GAMES.keys())
-        for i in range(0, len(game_keys), 2):
-            row = []
-            row.append(InlineKeyboardButton(f"{GAMES[game_keys[i]].capitalize()} {game_keys[i].capitalize()}", callback_data=f"game_{game_keys[i]}"))
-            if i + 1 < len(game_keys):
-                row.append(InlineKeyboardButton(f"{GAMES[game_keys[i+1]].capitalize()} {game_keys[i+1].capitalize()}", callback_data=f"game_{game_keys[i+1]}"))
-            buttons.append(row)
-        
-        buttons.append([InlineKeyboardButton("🔙 Back", callback_data="back")])
-        await query.message.edit_text("🎮 **Select Game:**\n\nKaunsa game khelna hai?", reply_markup=InlineKeyboardMarkup(buttons))
-
-    elif data.startswith("game_"):
-        game_name = data.split("_")[1]
-        emoji = GAMES[game_name]
-        
-        user_states[uid] = {"game": game_name, "emoji": emoji}
-        
-        buttons = [
-            [InlineKeyboardButton("₹5", callback_data="bet_5"), InlineKeyboardButton("₹10", callback_data="bet_10")],
-            [InlineKeyboardButton("₹20", callback_data="bet_20"), InlineKeyboardButton("₹50", callback_data="bet_50")],
-            [InlineKeyboardButton("🔙 Back", callback_data="play_menu")]
-        ]
-        await query.message.edit_text(f"{emoji} **{game_name.capitalize()} Game**\n\nKitne rupaye ka bet lagana hai?", reply_markup=InlineKeyboardMarkup(buttons))
-
+        buttons = [[InlineKeyboardButton("₹5", callback_data="bet_5"), InlineKeyboardButton("₹10", callback_data="bet_10")], [InlineKeyboardButton("₹20", callback_data="bet_20"), InlineKeyboardButton("₹50", callback_data="bet_50")], [InlineKeyboardButton("🔙 Back", callback_data="back")]]
+        await query.message.edit_text("🎮 **Dice Game**\n\nKitne rupaye ka bet lagana hai?", reply_markup=InlineKeyboardMarkup(buttons))
+    
     elif data.startswith("bet_"):
         amt = int(data.split("_")[1])
         bal = get_bal(uid)
-        
-        if uid not in user_states or "game" not in user_states[uid]:
-            await query.answer("❌ Pehle game select karein!", show_alert=True)
-            return
-            
         if bal < amt:
             await query.answer(f"❌ Aapke paas ₹{amt} nahi hain!", show_alert=True)
             return
-            
-        user_states[uid]["bet_amt"] = amt
-        game_name = user_states[uid]["game"]
-        emoji = user_states[uid]["emoji"]
-        
-        buttons = [[InlineKeyboardButton("🎯 Play Now", callback_data="roll_game")], [InlineKeyboardButton("🔙 Back", callback_data=f"game_{game_name}")]]
-        await query.message.edit_text(f"{emoji} **{game_name.capitalize()}**\n\nBet: ₹{amt}\n\nKhelne ke liye niche button dabayein:", reply_markup=InlineKeyboardMarkup(buttons))
+        user_states[uid] = {"bet_amt": amt}
+        buttons = [[InlineKeyboardButton("🔴 Small (1-3)", callback_data="roll_s"), InlineKeyboardButton("🟢 Big (4-6)", callback_data="roll_b")], [InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]
+        await query.message.edit_text(f"🎲 **Bet: ₹{amt}**\n\nSmall ya Big chunein:", reply_markup=InlineKeyboardMarkup(buttons))
 
-    # --- GAME ROLL LOGIC ---
-    elif data == "roll_game":
+    elif data in ["roll_s", "roll_b"]:
         if uid not in user_states or "bet_amt" not in user_states[uid]:
-            await query.answer("❌ Data missing. Phir se try karein.", show_alert=True)
+            await query.answer("❌ Pehle amount chunein!", show_alert=True)
             return
-            
         amt = user_states[uid]["bet_amt"]
-        game_name = user_states[uid]["game"]
-        emoji = user_states[uid]["emoji"]
         
-        # Emoji roll (Telegram ka asli dice chalega)
-        dice_msg = await client.send_dice(chat_id=query.message.chat.id, emoji=emoji)
+        # Dice roll
+        dice_msg = await client.send_dice(chat_id=query.message.chat.id, emoji="🎲")
         dice_value = dice_msg.dice.value
+        res = "s" if dice_value <= 3 else "b"
         
-        # Condition: Agar game DICE hai (Telegram ka real) vs Baaki games
-        if game_name == "dice":
-            # Telegram Dice: Normal 50-50 logic (4-6 jeet)
-            if dice_value > 3:
-                win_amt = int(amt * 1.8)
-                update_bal(uid, win_amt)
-                msg = f"🎲 **Dice: {dice_value}**\n\n🎉 **Aap Jeet Gaye!**\n💰 ₹{win_amt} add hue."
-                status_msg = "Jeeta"
-            else:
-                update_bal(uid, -amt)
-                msg = f"🎲 **Dice: {dice_value}**\n\n❌ **Aap Haar Gaye!**\n💸 ₹{amt} kate."
-                status_msg = "Haara"
+        if data.split("_")[1] == res:
+            win_amt = amt - 1 if amt < 10 else int(amt * 1.8)
+            update_bal(uid, win_amt)
+            msg = f"🎲 **Dice: {dice_value}**\n\n🎉 **Aap Jeet Gaye!**\n💰 ₹{win_amt} add hue."
+            status_msg = "Jeeta"
         else:
-            # Baaki Games: 70% loss logic (Hum khud decide karenge)
-            # 70% chance user haarega
-            if random.randint(1, 10) <= 3: 
-                # 30% chance user jeete (Profit 20%)
-                win_amt = int(amt * 1.2)
-                update_bal(uid, win_amt)
-                msg = f"{emoji} **Result: {dice_value}**\n\n🎉 **Aap Jeet Gaye!**\n💰 ₹{win_amt} add hue."
-                status_msg = "Jeeta"
-            else:
-                # 70% chance user haare
-                update_bal(uid, -amt)
-                msg = f"{emoji} **Result: {dice_value}**\n\n❌ **Aap Haar Gaye!**\n💸 ₹{amt} kate."
-                status_msg = "Haara"
+            update_bal(uid, -amt)
+            msg = f"🎲 **Dice: {dice_value}**\n\n❌ **Aap Haar Gaye!**\n💸 ₹{amt} kate."
+            status_msg = "Haara"
 
-        # Update Channel me message
+        # Update Channel me message bhejo
         try:
             user_mention = f"@{query.from_user.username}" if query.from_user.username else query.from_user.first_name
             update_text = (
-                f"{emoji} **New Game Result**\n\n"
+                f"🎲 **New Game Result**\n\n"
                 f"👤 **Player:** {user_mention}\n"
-                f"🎮 **Game:** {game_name.capitalize()}\n"
                 f"💰 **Bet:** ₹{amt}\n"
-                f"🎲 **Result:** {dice_value}\n"
-                f"🏆 **Status:** {status_msg}\n"
+                f"🎯 **Choice:** {'Small' if data.split('_')[1] == 's' else 'Big'}\n"
+                f"🎲 **Dice:** {dice_value}\n"
+                f"🏆 **Result:** {status_msg}\n"
                 f"💵 **Amount:** ₹{win_amt if status_msg == 'Jeeta' else -amt}"
             )
             await client.send_message(UPDATE_CHANNEL, update_text)
@@ -290,12 +233,12 @@ async def callbacks(client, query):
     elif data == "back":
         bal = get_bal(uid)
         buttons = [
-            [InlineKeyboardButton("🎮 Play Games", callback_data="play_menu")],
+            [InlineKeyboardButton("🎮 Play Dice", callback_data="play_menu")],
             [InlineKeyboardButton("💰 Deposit", callback_data="deposit"), InlineKeyboardButton("💸 Withdraw", callback_data="withdraw")],
             [InlineKeyboardButton("📜 Withdraw History", callback_data="history")],
             [InlineKeyboardButton("🆘 Support (SOS)", callback_data="support")]
         ]
-        await query.message.edit_text(f"🎰 **Multi-Game Bot**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
+        await query.message.edit_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
 
     elif data == "history":
         conn = get_db()
@@ -368,10 +311,20 @@ async def handle_text(client, message):
 
     state = user_states[uid].get("action")
 
+    # SOS Support Message
     if state == "support_ticket":
         user_mention = f"@{message.from_user.username}" if message.from_user.username else message.from_user.first_name
+        
+        # Admin ko message bhejo
         try:
-            await client.send_message(ADMIN_ID, f"🚨 **New Support Ticket**\n\n👤 **User:** {user_mention}\n🆔 **User ID:** `{uid}`\n\n📝 **Problem:** {text}\n\n👉 *Reply karne ke liye is message par long press karke Reply karein.*")
+            await client.send_message(
+                ADMIN_ID, 
+                f"🚨 **New Support Ticket**\n\n"
+                f"👤 **User:** {user_mention}\n"
+                f"🆔 **User ID:** `{uid}`\n\n"
+                f"📝 **Problem:** {text}\n\n"
+                f"👉 *Reply karne ke liye is message par long press karke Reply karein.*"
+            )
             await message.reply_text("✅ Aapki problem Admin ko bhej di gayi hai. Wo jaldi reply karenge!")
         except Exception as e:
             await message.reply_text(f"❌ Error: {e}")
