@@ -17,6 +17,10 @@ ADMIN_UPI = "Aadityasharma@nyes"
 PAYEE_NAME = "Aaditya"
 DATABASE_URL = "postgresql://dice_db_bfwd_user:6076A2JDlSemomGwUgZHmlS5T7eUTLw2@dpg-dc79j440916s73f1385g-a.ohio-postgres.render.com/dice_db_bfwd"
 
+# Yahan apna Update Channel ID ya Username daalein (jaise: -1001234567890 ya @MyChannel)
+UPDATE_CHANNEL = "@BETING_KING_01" 
+# =================================================
+
 # ================= WEB SERVER =================
 web_app = Flask(__name__)
 @web_app.route('/')
@@ -88,12 +92,10 @@ init_db()
 app = Client("my_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
 user_states = {}
 
-# Bina kisi check ke direct start
 @app.on_message(filters.command("start"))
 async def start(client, message):
     uid = message.from_user.id
     update_bal(uid, 0)
-    
     bal = get_bal(uid)
     buttons = [
         [InlineKeyboardButton("🎮 Play Dice", callback_data="play_menu")],
@@ -183,6 +185,8 @@ async def callbacks(client, query):
             await query.answer("❌ Pehle amount chunein!", show_alert=True)
             return
         amt = user_states[uid]["bet_amt"]
+        
+        # Dice roll
         dice_msg = await client.send_dice(chat_id=query.message.chat.id, emoji="🎲")
         dice_value = dice_msg.dice.value
         res = "s" if dice_value <= 3 else "b"
@@ -191,9 +195,28 @@ async def callbacks(client, query):
             win_amt = amt - 1 if amt < 10 else int(amt * 1.8)
             update_bal(uid, win_amt)
             msg = f"🎲 **Dice: {dice_value}**\n\n🎉 **Aap Jeet Gaye!**\n💰 ₹{win_amt} add hue."
+            status_msg = "Jeeta"
         else:
             update_bal(uid, -amt)
             msg = f"🎲 **Dice: {dice_value}**\n\n❌ **Aap Haar Gaye!**\n💸 ₹{amt} kate."
+            status_msg = "Haara"
+
+        # Update Channel me message bhejo
+        try:
+            user_mention = f"@{query.from_user.username}" if query.from_user.username else query.from_user.first_name
+            update_text = (
+                f"🎲 **New Game Result**\n\n"
+                f"👤 **Player:** {user_mention}\n"
+                f"💰 **Bet:** ₹{amt}\n"
+                f"🎯 **Choice:** {'Small' if data.split('_')[1] == 's' else 'Big'}\n"
+                f"🎲 **Dice:** {dice_value}\n"
+                f"🏆 **Result:** {status_msg}\n"
+                f"💵 **Amount:** ₹{win_amt if status_msg == 'Jeeta' else -amt}"
+            )
+            await client.send_message(UPDATE_CHANNEL, update_text)
+        except Exception as e:
+            print(f"Channel Update Error: {e}")
+
         buttons = [[InlineKeyboardButton("🔙 Back", callback_data="back")]]
         await dice_msg.reply_text(msg, reply_markup=InlineKeyboardMarkup(buttons))
         del user_states[uid]
