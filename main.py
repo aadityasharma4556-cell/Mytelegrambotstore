@@ -17,12 +17,6 @@ ADMIN_UPI = "Aadityasharma@nyes"
 PAYEE_NAME = "Aaditya"
 DATABASE_URL = "postgresql://dice_db_bfwd_user:6076A2JDlSemomGwUgZHmlS5T7eUTLw2@dpg-dc79j440916s73f1385g-a.ohio-postgres.render.com/dice_db_bfwd"
 
-# ================= HARDCODED CHANNEL =================
-HARDCODED_CHANNEL_LINK = "https://t.me/+r8-Q7Ggxh31kOGNl"
-# Yahan ID ko INT (integer) me daala hai, bina quotes ke
-HARDCODED_CHANNEL_ID = -1005668494166 
-# =====================================================
-
 # ================= WEB SERVER =================
 web_app = Flask(__name__)
 @web_app.route('/')
@@ -94,30 +88,12 @@ init_db()
 app = Client("my_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
 user_states = {}
 
-async def check_join(client, uid):
-    try:
-        # Check member
-        member = await client.get_chat_member(HARDCODED_CHANNEL_ID, uid)
-        if member.status in ["member", "administrator", "creator"]:
-            return True
-        return False
-    except Exception as e:
-        print(f"Join Check Error: {e}")
-        return False
-
+# Bina kisi check ke direct start
 @app.on_message(filters.command("start"))
 async def start(client, message):
     uid = message.from_user.id
     update_bal(uid, 0)
     
-    if not await check_join(client, uid):
-        buttons = [
-            [InlineKeyboardButton("📢 Join Channel", url=HARDCODED_CHANNEL_LINK)],
-            [InlineKeyboardButton("✅ Verify / Try Again", callback_data="verify_join")]
-        ]
-        await message.reply_text("⚠️ **Bot use karne ke liye pehle Channel join karein!**", reply_markup=InlineKeyboardMarkup(buttons))
-        return
-
     bal = get_bal(uid)
     buttons = [
         [InlineKeyboardButton("🎮 Play Dice", callback_data="play_menu")],
@@ -125,21 +101,6 @@ async def start(client, message):
         [InlineKeyboardButton("📜 Withdraw History", callback_data="history")]
     ]
     await message.reply_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
-
-@app.on_callback_query(filters.regex("^verify_join$"))
-async def verify_join_callback(client, query):
-    uid = query.from_user.id
-    if await check_join(client, uid):
-        await query.message.delete()
-        bal = get_bal(uid)
-        buttons = [
-            [InlineKeyboardButton("🎮 Play Dice", callback_data="play_menu")],
-            [InlineKeyboardButton("💰 Deposit", callback_data="deposit"), InlineKeyboardButton("💸 Withdraw", callback_data="withdraw")],
-            [InlineKeyboardButton("📜 Withdraw History", callback_data="history")]
-        ]
-        await query.message.reply_text(f"✅ **Verified!**\n\n🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
-    else:
-        await query.answer("❌ Aapne abhi tak channel join nahi kiya ya Request accept nahi hui!", show_alert=True)
 
 # --- ADMIN COMMAND ---
 @app.on_message(filters.command("admin") & filters.user(ADMIN_ID))
@@ -303,7 +264,7 @@ async def callbacks(client, query):
             await client.send_message(t_uid, f"❌ Aapki request reject kar di gayi.")
 
 # --- TEXT HANDLER ---
-@app.on_message(filters.text & filters.private & ~filters.command(["start", "tip", "admin"]))
+@app.on_message(filters.text & filters.private & ~filters.command(["start", "admin"]))
 async def handle_text(client, message):
     uid = message.from_user.id
     text = message.text.strip()
