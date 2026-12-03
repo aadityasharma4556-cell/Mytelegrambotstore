@@ -1,6 +1,6 @@
 import os
-import qrcode
 import random
+import qrcode
 from io import BytesIO
 from pyrogram import Client, filters
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
@@ -13,8 +13,8 @@ API_ID = 36521853
 API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0"
 BOT_TOKEN = "9098871491:AAF0mdD_ZFl7XcrMTvLNA-x_vBCkXol5bYE"
 ADMIN_ID = 8842182370 
-ADMIN_UPI = "Adityasharma@nyes" 
-PAYEE_NAME = "Aditya"
+ADMIN_UPI = "Aadityasharma@nyes" 
+PAYEE_NAME = "Aaditya"
 DATABASE_URL = "postgresql://dice_db_bfwd_user:6076A2JDlSemomGwUgZHmlS5T7eUTLw2@dpg-dc79j440916s73f1385g-a.ohio-postgres.render.com/dice_db_bfwd"
 
 # ================= WEB SERVER =================
@@ -40,7 +40,7 @@ def init_db():
         cur = conn.cursor()
         cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance REAL DEFAULT 0, upi TEXT DEFAULT '')''')
         cur.execute('''CREATE TABLE IF NOT EXISTS withdraws (id SERIAL PRIMARY KEY, user_id BIGINT, amount REAL, status TEXT DEFAULT 'Pending')''')
-        cur.execute('''CREATE TABLE IF NOT EXISTS channels (id SERIAL PRIMARY KEY, channel_id TEXT UNIQUE)''') # Naya Table
+        cur.execute('''CREATE TABLE IF NOT EXISTS channels (id SERIAL PRIMARY KEY, channel_id TEXT UNIQUE)''')
         conn.commit()
         conn.close()
         print("Database initialized successfully.")
@@ -89,8 +89,10 @@ init_db()
 app = Client("my_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
 user_states = {}
 
-# Check Join Function
 async def check_join(client, uid):
+    # 1. Admin ko join nahi karna padega
+    if uid == ADMIN_ID: return True
+    
     conn = get_db()
     if not conn: return True
     cur = conn.cursor()
@@ -98,12 +100,12 @@ async def check_join(client, uid):
     channels = cur.fetchall()
     conn.close()
 
-    if not channels:
-        return True # Agar koi channel add nahi hai, toh sabko allow karo
+    if not channels: return True # Agar koi channel add nahi hai
 
     for ch in channels:
         try:
             member = await client.get_chat_member(int(ch[0]), uid)
+            # 2. Jo pehle se member ya admin hai, usko allow karo
             if member.status not in ["member", "administrator", "creator"]:
                 return False
         except:
@@ -173,6 +175,7 @@ async def callbacks(client, query):
     uid = query.from_user.id
     data = query.data
 
+    # ADMIN CHANNEL MANAGE
     if data == "admin_manage_channels":
         conn = get_db()
         cur = conn.cursor()
@@ -202,8 +205,7 @@ async def callbacks(client, query):
         conn.commit()
         conn.close()
         await query.message.edit_text(f"✅ Channel `{ch_id}` removed!")
-        
-    # ... Baaki Callbacks (add_bal, broadcast, users, pending) same rahenge ...
+
     elif data == "admin_add_bal":
         user_states[uid] = {"action": "admin_add_bal_uid"}
         await query.message.edit_text("📝 Kis user ko balance dena hai? Uska **User ID** type karein:")
@@ -247,7 +249,7 @@ async def callbacks(client, query):
         ]
         await query.message.edit_text("👑 **Admin Panel**\n\nKya karna hai?", reply_markup=InlineKeyboardMarkup(buttons))
 
-    # ... Baaki user callbacks (play_menu, deposit, withdraw, w_app, approve) same rahenge ...
+    # DICE / USER CALLBACKS
     elif data == "play_menu":
         buttons = [[InlineKeyboardButton("₹5", callback_data="bet_5"), InlineKeyboardButton("₹10", callback_data="bet_10")], [InlineKeyboardButton("₹20", callback_data="bet_20"), InlineKeyboardButton("₹50", callback_data="bet_50")], [InlineKeyboardButton("🔙 Back", callback_data="back")]]
         await query.message.edit_text("🎮 **Dice Game**\n\nKitne rupaye ka bet lagana hai?", reply_markup=InlineKeyboardMarkup(buttons))
@@ -361,7 +363,6 @@ async def handle_text(client, message):
     if state == "admin_add_ch_id":
         try:
             ch_id = int(text)
-            # Check agar channel exist karta hai
             chat = await client.get_chat(ch_id)
             conn = get_db()
             cur = conn.cursor()
