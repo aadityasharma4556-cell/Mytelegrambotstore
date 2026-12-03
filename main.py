@@ -17,9 +17,6 @@ ADMIN_ID = 8842182370
 ADMIN_UPI = "Aadityasharma@nyes"
 PAYEE_NAME = "Aaditya"
 DATABASE_URL = "postgresql://dice_db_bfwd_user:6076A2JDlSemomGwUgZHmlS5T7eUTLw2@dpg-dc79j440916s73f1385g-a.ohio-postgres.render.com/dice_db_bfwd"
-
-# 👇 YAHAN APNA CHANNEL LINK DAALEIN (jaise: https://t.me/YourChannel)
-UPDATE_CHANNEL_LINK = "@BETING_KING_01" 
 # =================================================
 
 # ================= WEB SERVER =================
@@ -110,7 +107,6 @@ def main_menu_buttons():
     return [
         [InlineKeyboardButton("🎮 Play Games", callback_data="play_menu")],
         [InlineKeyboardButton("💰 Deposit", callback_data="deposit"), InlineKeyboardButton("💸 Withdraw", callback_data="withdraw")],
-        [InlineKeyboardButton("📢 Update Channel", url=UPDATE_CHANNEL_LINK)], # Channel Link Add
         [InlineKeyboardButton("📜 Withdraw History", callback_data="history")],
         [InlineKeyboardButton("🆘 Support (SOS)", callback_data="support")]
     ]
@@ -133,12 +129,19 @@ def admin_menu_buttons():
 async def start_cmd(client, message):
     uid = message.from_user.id
     user_states.pop(uid, None)
-    update_bal(uid, 0)
-    bal = get_bal(uid)
-    await message.reply_text(
-        f"🎲 **Betting Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:",
-        reply_markup=InlineKeyboardMarkup(main_menu_buttons())
-    )
+    try:
+        update_bal(uid, 0)
+        bal = get_bal(uid)
+        await message.reply_text(
+            f"🎲 **Betting Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:",
+            reply_markup=InlineKeyboardMarkup(main_menu_buttons())
+        )
+    except Exception as e:
+        print(f"Start Error: {e}")
+        await message.reply_text(
+            "⚠️ **Database Connect Nahi Ho Raha!**\nThodi der baad try karein.",
+            reply_markup=InlineKeyboardMarkup(main_menu_buttons())
+        )
 
 # ---------- TIP COMMAND ----------
 @app.on_message(filters.command("tip"))
@@ -236,15 +239,16 @@ async def callbacks(client, query):
         game_name = {"dice": "🎲 Dice Game", "plane": "✈️ Air Plane", "chicken": "🐔 Chicken Road"}.get(game_type, "Game")
         await query.message.edit_text(f"{game_name}\n\n💰 Balance: ₹{bal}\n\n**Apna bet amount type karein** (koi bhi amount):")
 
-    # ---------- AIRPLANE GAME (70% LOSS LOGIC) ----------
+    # ---------- AIRPLANE GAME (MAX 1.8x, 70% EARLY CRASH) ----------
     elif data.startswith("plane_start_"):
         amt = float(data.split("_")[2])
         if get_bal(uid) < amt: await query.answer("❌ Balance kam hai!", show_alert=True); return
         update_bal(uid, -amt)
         
-        # 70% chance crash ho jaye, 30% jeet
-        if random.random() < 0.70: multiplier = round(random.uniform(1.1, 1.99), 2)
-        else: multiplier = round(random.uniform(2.0, 10.0), 2)
+        # 70% chance: 1.1x se 1.7x ke beech jaldi crash
+        if random.random() < 0.70: multiplier = round(random.uniform(1.10, 1.70), 2)
+        # 30% chance: 1.71x se 1.80x tak jayega aur fir crash
+        else: multiplier = round(random.uniform(1.71, 1.80), 2)
 
         active_flights[uid] = {"multiplier": multiplier, "status": "flying", "amt": amt}
         await query.message.edit_text(f"✈️ **Plane Ud Raha Hai...**\n\n💰 **Bet:** ₹{amt}\n📈 **Current Multiplier:** 1.0x\n\nJaldi se CASHOUT dabayein!", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💰 CASHOUT (1.0x)", callback_data="plane_cashout")]]))
@@ -253,7 +257,7 @@ async def callbacks(client, query):
         while curr_multi < multiplier:
             await asyncio.sleep(0.5) 
             if uid not in active_flights or active_flights[uid]["status"] != "flying": return 
-            curr_multi += 0.15
+            curr_multi += 0.10 # Speed thodi normal ki hai
             if curr_multi >= multiplier: curr_multi = multiplier; break
             if uid in active_flights:
                 try: await query.message.edit_text(f"✈️ **Plane Ud Raha Hai...**\n\n💰 **Bet:** ₹{amt}\n📈 **Current Multiplier:** {curr_multi:.2f}x\n\nJaldi se CASHOUT dabayein!", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(f"💰 CASHOUT ({curr_multi:.2f}x)", callback_data="plane_cashout")]]))
@@ -278,22 +282,21 @@ async def callbacks(client, query):
         await query.message.edit_text(f"✅ **Cashout Successful!**\n\n📈 **Multiplier:** {curr_multi:.2f}x\n💰 **Bet:** ₹{amt}\n💵 **Total Win:** ₹{final_win:.2f}\n*(Commission: ₹{commission} kata gaya)*", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]))
         del active_flights[uid]
 
-    # ---------- CHICKEN ROAD GAME (NEW) ----------
+    # ---------- CHICKEN ROAD GAME (FIXED 1.8x PROFIT) ----------
     elif data.startswith("chicken_play_"):
         amt = float(data.split("_")[2])
         if get_bal(uid) < amt: await query.answer("❌ Balance kam hai!", show_alert=True); return
         update_bal(uid, -amt)
         
-        # 70% loss logic
         if random.random() < 0.70:
-            is_loss = True
             msg = f"🚗 **Car aa gayi!**\n\n😔 **{query.from_user.first_name} Haar Gaya!**\n💸 ₹{amt} kate.\n\n*Agli baar kismat aazmaiye!*"
         else:
-            is_loss = False
             commission = 1 if amt < 10 else 2
-            win_amt = (amt * 2) - commission
+            # 1.8x logic (amt * 1.8 = total, minus commission)
+            total_win = amt * 1.8
+            win_amt = total_win - commission
             update_bal(uid, win_amt)
-            msg = f"🐔 **Chicken Road Cross Kar Gaya!**\n\n🎉 **{query.from_user.first_name} Jeet Gaya!**\n💰 ₹{win_amt} add hue.\n*(Commission: ₹{commission} kata gaya)*"
+            msg = f"🐔 **Chicken Road Cross Kar Gaya!**\n\n🎉 **{query.from_user.first_name} Jeet Gaya!**\n💰 ₹{win_amt:.2f} add hue.\n*(Commission: ₹{commission} kata gaya)*"
 
         new_bal = get_bal(uid)
         await query.message.edit_text(f"{msg}\n\n💰 **New Balance: ₹{new_bal}**", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Games", callback_data="play_menu")]]))
@@ -305,7 +308,6 @@ async def callbacks(client, query):
         
         amt = user_states[uid]["bet_amt"]
         
-        # Fake dice result logic (70% loss)
         if random.random() < 0.70:
             if data.split("_")[1] == "s": val = random.choice([4, 5, 6])
             else: val = random.choice([1, 2, 3])
@@ -317,9 +319,10 @@ async def callbacks(client, query):
 
         if is_win:
             commission = 1 if amt < 10 else 2
-            win_amt = (amt * 2) - commission
+            total_win = amt * 1.8 # 1.8x
+            win_amt = total_win - commission
             update_bal(uid, win_amt)
-            msg = f"🏆 **Result: {val}**\n\n🎉 **{query.from_user.first_name} Jeet Gaya!**\n💰 ₹{win_amt} add hue.\n*(Commission: ₹{commission} kata gaya)*"
+            msg = f"🏆 **Result: {val}**\n\n🎉 **{query.from_user.first_name} Jeet Gaya!**\n💰 ₹{win_amt:.2f} add hue.\n*(Commission: ₹{commission} kata gaya)*"
         else:
             update_bal(uid, -amt)
             msg = f"❌ **Result: {val}**\n\n😔 **{query.from_user.first_name} Haar Gaya!**\n💸 ₹{amt} kate."
