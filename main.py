@@ -6,20 +6,14 @@ import psycopg2
 from flask import Flask
 from threading import Thread
 
-# ================= CONFIG (SAB KUCH BHARA HUA HAI) =================
+# ================= CONFIG =================
 API_ID = 36521853
 API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0"
-
-# Aapka Naya Bot Token
-BOT_TOKEN = "9098871491:AAF0mdD_ZFl7XcrMTvLNA-x_vBCkXol5bYE" 
-
-# Aapki Admin ID
+BOT_TOKEN = "9098871491:AAF0mdD_ZFl7XcrMTvLNA-x_vBCkXol5bYE" # Yahan naya token daalein
 ADMIN_ID = 8842182370 
-
-# Aapka External Database URL
 DATABASE_URL = "postgresql://dice_db_bfwd_user:6076A2JDlSemomGwUgZHmlS5T7eUTLw2@dpg-dc79j440916s73f1385g-a.ohio-postgres.render.com/dice_db_bfwd"
 
-# ================= WEB SERVER (Render ke liye zaroori) =================
+# ================= WEB SERVER (Render ke liye) =================
 web_app = Flask(__name__)
 
 @web_app.route('/')
@@ -32,6 +26,7 @@ def run_web():
 # ================= DATABASE =================
 def get_db():
     try:
+        if not DATABASE_URL: return None
         return psycopg2.connect(DATABASE_URL, sslmode='require')
     except Exception as e:
         print(f"DB Error: {e}")
@@ -47,6 +42,9 @@ def init_db():
         print("Database initialized successfully.")
 
 def get_bal(uid):
+    # Admin ka balance unlimited rahega
+    if uid == ADMIN_ID: return 9999999.0 
+
     conn = get_db()
     if not conn: return 0.0
     cur = conn.cursor()
@@ -56,6 +54,8 @@ def get_bal(uid):
     return res[0] if res else 0.0
 
 def update_bal(uid, amt):
+    if uid == ADMIN_ID: return # Admin ka balance nahi badlega
+
     conn = get_db()
     if not conn: return
     cur = conn.cursor()
@@ -63,6 +63,14 @@ def update_bal(uid, amt):
     cur.execute("UPDATE users SET balance = balance + %s WHERE user_id=%s", (amt, uid))
     conn.commit()
     conn.close()
+
+def create_user(uid):
+    conn = get_db()
+    if conn:
+        cur = conn.cursor()
+        cur.execute("INSERT INTO users (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (uid,))
+        conn.commit()
+        conn.close()
 
 init_db()
 
@@ -73,14 +81,42 @@ app = Client("my_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in
 @app.on_message(filters.command("start"))
 async def start(client, message):
     uid = message.from_user.id
-    update_bal(uid, 0)
+    create_user(uid)
     bal = get_bal(uid)
     
     buttons = [
-        [InlineKeyboardButton("🎮 Play Dice (₹10)", callback_data="play")],
+        [InlineKeyboardButton("🎮 Play Dice (₹5)", callback_data="play")],
         [InlineKeyboardButton("💰 Add Money", callback_data="add"), InlineKeyboardButton("💸 Withdraw", callback_data="wd")]
     ]
     await message.reply_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
+
+# Tip Command (Admin Only)
+@app.on_message(filters.command("tip") & filters.user(ADMIN_ID))
+async def tip_command(client, message):
+    if not message.reply_to_message:
+        await message.reply_text("⚠️ Kisi ka message reply karein aur `/tip 20rs` likhein.")
+        return
+
+    target_uid = message.reply_to_message.from_user.id
+    create_user(target_uid)
+
+    try:
+        args = message.text.split()
+        if len(args) < 2: 
+            await message.reply_text("⚠️ Amount likhein. Jaise: `/tip 20`")
+            return
+        
+        amt_str = args[1].lower().replace("rs", "").strip()
+        amt = float(amt_str)
+
+        if amt <= 0:
+            await message.reply_text("❌ Amount 0 se bada hona chahiye.")
+            return
+
+        update_bal(target_uid, amt)
+        await message.reply_text(f"✅ **₹{amt}** add ho gaye user `{target_uid}` ke balance mein.")
+    except Exception as e:
+        await message.reply_text("❌ Format galat hai. `/tip 20` try karein.")
 
 # Callback Handler
 @app.on_callback_query()
@@ -90,23 +126,23 @@ async def callbacks(client, query):
     bal = get_bal(uid)
 
     if data == "play":
-        if bal < 10:
-            await query.answer("❌ Min ₹10 chahiye!", show_alert=True)
+        if bal < 5:
+            await query.answer("❌ Min ₹5 chahiye!", show_alert=True)
             return
         buttons = [[InlineKeyboardButton("🔴 Small (1-3)", callback_data="s"), InlineKeyboardButton("🟢 Big (4-6)", callback_data="b")], [InlineKeyboardButton("🔙 Back", callback_data="back")]]
-        await query.message.edit_text("Bet ₹10 hai. Option chunein:", reply_markup=InlineKeyboardMarkup(buttons))
+        await query.message.edit_text("Bet ₹5 hai. Option chunein:", reply_markup=InlineKeyboardMarkup(buttons))
     
     elif data in ["s", "b"]:
-        if bal < 10: return
+        if bal < 5: return
         dice = random.randint(1, 6)
         res = "s" if dice <= 3 else "b"
         
         if data == res:
-            update_bal(uid, 10)
-            msg = f"🎲 Dice: {dice}\n🎉 Jeete! ₹10 add."
+            update_bal(uid, 5)
+            msg = f"🎲 Dice: {dice}\n🎉 Jeete! ₹5 add."
         else:
-            update_bal(uid, -10)
-            msg = f"🎲 Dice: {dice}\n❌ Hare! ₹10 kate."
+            update_bal(uid, -5)
+            msg = f"🎲 Dice: {dice}\n❌ Hare! ₹5 kate."
         
         buttons = [[InlineKeyboardButton("🔙 Back", callback_data="back")]]
         await query.message.edit_text(msg, reply_markup=InlineKeyboardMarkup(buttons))
@@ -114,7 +150,7 @@ async def callbacks(client, query):
     elif data == "back":
         bal = get_bal(uid)
         buttons = [
-            [InlineKeyboardButton("🎮 Play Dice (₹10)", callback_data="play")],
+            [InlineKeyboardButton("🎮 Play Dice (₹5)", callback_data="play")],
             [InlineKeyboardButton("💰 Add Money", callback_data="add"), InlineKeyboardButton("💸 Withdraw", callback_data="wd")]
         ]
         await query.message.edit_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
@@ -123,8 +159,8 @@ async def callbacks(client, query):
         await query.message.edit_text("💰 **Add Money**\n\nAdmin ko message karein: @PATELHERE01")
 
     elif data == "wd":
-        if bal < 50:
-            await query.answer("❌ Min ₹50 chahiye!", show_alert=True)
+        if bal < 5:
+            await query.answer("❌ Min ₹5 chahiye!", show_alert=True)
             return
         update_bal(uid, -bal)
         await client.send_message(ADMIN_ID, f"🚨 **WITHDRAW**\nUser: `{uid}`\nAmt: ₹{bal}")
