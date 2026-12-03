@@ -16,9 +16,9 @@ BOT_TOKEN = "9098871491:AAF0mdD_ZFl7XcrMTvLNA-x_vBCkXol5bYE"
 ADMIN_ID = 8842182370
 ADMIN_UPI = "Aadityasharma@nyes"
 PAYEE_NAME = "Aaditya"
+
+# TUMHARA DATABASE URL (Yahan apna Render wala naya URL daal lena agar error aaye)
 DATABASE_URL = "postgresql://dice_db_bfwd_user:6076A2JDlSemomGwUgZHmlS5T7eUTLw2@dpg-dc79j440916s73f1385g-a.ohio-postgres.render.com/dice_db_bfwd"
-UPDATE_CHANNEL_LINK = "@BETING_KING_01" 
-UPDATE_CHANNEL = "@BETING_KING_01"
 # =================================================
 
 # ================= WEB SERVER =================
@@ -41,41 +41,61 @@ def get_db():
 def init_db():
     conn = get_db()
     if conn:
-        cur = conn.cursor()
-        cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance REAL DEFAULT 0, upi TEXT DEFAULT '')''')
-        cur.execute('''CREATE TABLE IF NOT EXISTS withdraws (id SERIAL PRIMARY KEY, user_id BIGINT, amount REAL, status TEXT DEFAULT 'Pending')''')
-        conn.commit()
-        conn.close()
-        print("Database initialized successfully.")
+        try:
+            cur = conn.cursor()
+            cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance REAL DEFAULT 0, upi TEXT DEFAULT '')''')
+            cur.execute('''CREATE TABLE IF NOT EXISTS withdraws (id SERIAL PRIMARY KEY, user_id BIGINT, amount REAL, status TEXT DEFAULT 'Pending')''')
+            conn.commit()
+            cur.close()
+            print("Database initialized successfully.")
+        except Exception as e:
+            print(f"Init DB Error: {e}")
+        finally:
+            conn.close()
 
 def get_bal(uid):
     if uid == ADMIN_ID: return 9999999.0
     conn = get_db()
     if not conn: return 0.0
-    cur = conn.cursor()
-    cur.execute("SELECT balance FROM users WHERE user_id=%s", (uid,))
-    res = cur.fetchone()
-    conn.close()
-    return res[0] if res else 0.0
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT balance FROM users WHERE user_id=%s", (uid,))
+        res = cur.fetchone()
+        cur.close()
+        return res[0] if res else 0.0
+    except Exception:
+        return 0.0
+    finally:
+        conn.close()
 
 def update_bal(uid, amt):
     if uid == ADMIN_ID: return
     conn = get_db()
     if not conn: return
-    cur = conn.cursor()
-    cur.execute("INSERT INTO users (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (uid,))
-    cur.execute("UPDATE users SET balance = balance + %s WHERE user_id=%s", (amt, uid))
-    conn.commit()
-    conn.close()
+    try:
+        cur = conn.cursor()
+        cur.execute("INSERT INTO users (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (uid,))
+        cur.execute("UPDATE users SET balance = balance + %s WHERE user_id=%s", (amt, uid))
+        conn.commit()
+        cur.close()
+    except Exception as e:
+        print(f"Update Bal Error: {e}")
+    finally:
+        conn.close()
 
 def set_upi(uid, upi):
     conn = get_db()
     if not conn: return
-    cur = conn.cursor()
-    cur.execute("INSERT INTO users (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (uid,))
-    cur.execute("UPDATE users SET upi=%s WHERE user_id=%s", (upi, uid))
-    conn.commit()
-    conn.close()
+    try:
+        cur = conn.cursor()
+        cur.execute("INSERT INTO users (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (uid,))
+        cur.execute("UPDATE users SET upi=%s WHERE user_id=%s", (upi, uid))
+        conn.commit()
+        cur.close()
+    except Exception as e:
+        print(f"Set UPI Error: {e}")
+    finally:
+        conn.close()
 
 init_db()
 
@@ -89,7 +109,6 @@ def main_menu_buttons():
     return [
         [InlineKeyboardButton("🎮 Play Games", callback_data="play_menu")],
         [InlineKeyboardButton("💰 Deposit", callback_data="deposit"), InlineKeyboardButton("💸 Withdraw", callback_data="withdraw")],
-        [InlineKeyboardButton("📢 Update Channel", url=UPDATE_CHANNEL_LINK)],
         [InlineKeyboardButton("📜 Withdraw History", callback_data="history")],
         [InlineKeyboardButton("🆘 Support (SOS)", callback_data="support")]
     ]
@@ -97,7 +116,7 @@ def main_menu_buttons():
 def game_menu_buttons():
     return [
         [InlineKeyboardButton("🎲 Dice Game", callback_data="game_dice")],
-        [InlineKeyboardButton("✈️ Air Plane (Aviator)", callback_data="game_plane")],
+        [InlineKeyboardButton("✈️ Air Plane", callback_data="game_plane")],
         [InlineKeyboardButton("🔙 Back", callback_data="back")]
     ]
 
@@ -107,21 +126,17 @@ def admin_menu_buttons():
         [InlineKeyboardButton("👥 All Users", callback_data="admin_users"), InlineKeyboardButton("⏳ Pending Withdraws", callback_data="admin_pending")]
     ]
 
-# ---------- START COMMAND (FIXED) ----------
+# ---------- START COMMAND ----------
 @app.on_message(filters.command("start"))
 async def start_cmd(client, message):
     uid = message.from_user.id
-    user_states.pop(uid, None) # State clear
-    try:
-        update_bal(uid, 0)
-        bal = get_bal(uid)
-        await message.reply_text(
-            f"🎲 **Betting Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:",
-            reply_markup=InlineKeyboardMarkup(main_menu_buttons())
-        )
-    except Exception as e:
-        print(f"Start error: {e}")
-        await message.reply_text("⚠️ Database connect nahi ho raha. Thodi der baad try karein.")
+    user_states.pop(uid, None)
+    update_bal(uid, 0)
+    bal = get_bal(uid)
+    await message.reply_text(
+        f"🎲 **Betting Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:",
+        reply_markup=InlineKeyboardMarkup(main_menu_buttons())
+    )
 
 # ---------- ADMIN COMMAND ----------
 @app.on_message(filters.command("admin") & filters.user(ADMIN_ID))
@@ -153,7 +168,9 @@ async def callbacks(client, query):
         await query.message.edit_text("📢 Broadcast message type karein:")
 
     elif data == "admin_users":
-        conn = get_db(); cur = conn.cursor()
+        conn = get_db()
+        if not conn: return
+        cur = conn.cursor()
         cur.execute("SELECT user_id, balance FROM users")
         users = cur.fetchall(); conn.close()
         text = f"👥 **Total Users: {len(users)}**\n\n"
@@ -161,7 +178,9 @@ async def callbacks(client, query):
         await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="admin_back")]]))
 
     elif data == "admin_pending":
-        conn = get_db(); cur = conn.cursor()
+        conn = get_db()
+        if not conn: return
+        cur = conn.cursor()
         cur.execute("SELECT user_id, amount FROM withdraws WHERE status='Pending'")
         withdraws = cur.fetchall(); conn.close()
         if not withdraws:
@@ -284,18 +303,6 @@ async def callbacks(client, query):
             f"✅ **Cashout Successful!**\n\n📈 **Multiplier:** {curr_multi:.2f}x\n💰 **Bet:** ₹{amt}\n💵 **Total Win:** ₹{final_win:.2f}\n*(Commission: ₹{commission} kata gaya)*",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Games", callback_data="play_menu")]])
         )
-        
-        try:
-            user_mention = f"@{query.from_user.username}" if query.from_user.username else query.from_user.first_name
-            await client.send_message(UPDATE_CHANNEL,
-                f"✈️ **Air Plane Result**\n\n"
-                f"👤 **Player:** {user_mention}\n"
-                f"💰 **Bet:** ₹{amt}\n"
-                f"📈 **Cashout:** {curr_multi:.2f}x\n"
-                f"🏆 **Result:** Jeeta\n"
-                f"💵 **Amount:** ₹{final_win:.2f}")
-        except: pass
-        
         del active_flights[uid]
 
     # ---------- DICE GAME RESULT LOGIC ----------
@@ -310,7 +317,6 @@ async def callbacks(client, query):
         val = dice_msg.dice.value
         res = "s" if val <= 3 else "b"
         is_win = (data.split("_")[1] == res)
-        win_text = "Small" if data.split("_")[1] == "s" else "Big"
 
         if is_win:
             if amt < 10:
@@ -320,27 +326,10 @@ async def callbacks(client, query):
             
             win_amt = (amt * 2) - commission
             update_bal(uid, win_amt)
-            
             msg = f"🏆 **Result: {val}**\n\n🎉 **{query.from_user.first_name} Jeet Gaya!**\n💰 ₹{win_amt} add hue.\n*(Commission: ₹{commission} kata gaya)*"
-            status_msg = "Jeeta"
-            amount_final = win_amt
         else:
             update_bal(uid, -amt)
             msg = f"❌ **Result: {val}**\n\n😔 **{query.from_user.first_name} Haar Gaya!**\n💸 ₹{amt} kate."
-            status_msg = "Haara"
-            amount_final = -amt
-
-        try:
-            user_mention = f"@{query.from_user.username}" if query.from_user.username else query.from_user.first_name
-            await client.send_message(UPDATE_CHANNEL,
-                f"🎲 **Dice Result**\n\n"
-                f"👤 **Player:** {user_mention}\n"
-                f"💰 **Bet:** ₹{amt}\n"
-                f"🎯 **Choice:** {win_text}\n"
-                f"🏆 **Result:** {status_msg}\n"
-                f"💵 **Amount:** ₹{amount_final}")
-        except Exception as e:
-            print(f"Channel Error: {e}")
 
         new_bal = get_bal(uid)
         await dice_msg.reply_text(
@@ -358,7 +347,9 @@ async def callbacks(client, query):
         )
 
     elif data == "history":
-        conn = get_db(); cur = conn.cursor()
+        conn = get_db()
+        if not conn: return
+        cur = conn.cursor()
         cur.execute("SELECT amount, status FROM withdraws WHERE user_id=%s ORDER BY id DESC LIMIT 5", (uid,))
         history = cur.fetchall(); conn.close()
         if not history:
@@ -441,7 +432,7 @@ async def handle_text(client, message):
                     [InlineKeyboardButton("🔙 Back", callback_data="play_menu")]
                 ]
                 text_msg = f"🎲 **Dice Bet: ₹{amt}**\n\nSmall ya Big chunein:"
-            elif game_type == "plane":
+            else:
                 buttons = [
                     [InlineKeyboardButton("✈️ Start Flight", callback_data=f"plane_start_{amt}")],
                     [InlineKeyboardButton("🔙 Back", callback_data="play_menu")]
@@ -481,7 +472,9 @@ async def handle_text(client, message):
         except: await message.reply_text("❌ Galat amount.")
 
     elif state == "admin_broadcast_msg":
-        conn = get_db(); cur = conn.cursor()
+        conn = get_db()
+        if not conn: return
+        cur = conn.cursor()
         cur.execute("SELECT user_id FROM users")
         users = cur.fetchall(); conn.close()
         success = 0
@@ -527,7 +520,9 @@ async def handle_text(client, message):
         amt = user_states[uid]["amount"]
         if "@" in text and " " not in text:
             set_upi(uid, text)
-            conn = get_db(); cur = conn.cursor()
+            conn = get_db()
+            if not conn: return
+            cur = conn.cursor()
             cur.execute("INSERT INTO withdraws (user_id, amount, status) VALUES (%s, %s, 'Pending')", (uid, amt))
             conn.commit(); conn.close()
             admin_buttons = InlineKeyboardMarkup([[InlineKeyboardButton("✅ Approve", callback_data=f"w_app_{uid}_{amt}"), InlineKeyboardButton("❌ Reject", callback_data=f"reject_{uid}_{amt}")]])
