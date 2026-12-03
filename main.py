@@ -107,17 +107,21 @@ def admin_menu_buttons():
         [InlineKeyboardButton("👥 All Users", callback_data="admin_users"), InlineKeyboardButton("⏳ Pending Withdraws", callback_data="admin_pending")]
     ]
 
-# ---------- START COMMAND ----------
+# ---------- START COMMAND (FIXED) ----------
 @app.on_message(filters.command("start"))
 async def start_cmd(client, message):
     uid = message.from_user.id
-    user_states.pop(uid, None) # Purana state clear
-    update_bal(uid, 0)
-    bal = get_bal(uid)
-    await message.reply_text(
-        f"🎲 **Betting Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:",
-        reply_markup=InlineKeyboardMarkup(main_menu_buttons())
-    )
+    user_states.pop(uid, None) # State clear
+    try:
+        update_bal(uid, 0)
+        bal = get_bal(uid)
+        await message.reply_text(
+            f"🎲 **Betting Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:",
+            reply_markup=InlineKeyboardMarkup(main_menu_buttons())
+        )
+    except Exception as e:
+        print(f"Start error: {e}")
+        await message.reply_text("⚠️ Database connect nahi ho raha. Thodi der baad try karein.")
 
 # ---------- ADMIN COMMAND ----------
 @app.on_message(filters.command("admin") & filters.user(ADMIN_ID))
@@ -197,7 +201,7 @@ async def callbacks(client, query):
             f"**Apna bet amount type karein** (koi bhi amount):"
         )
 
-    # ---------- AIRPLANE START LOGIC (FAST & SOLID) ----------
+    # ---------- AIRPLANE START LOGIC ----------
     elif data.startswith("plane_start_"):
         amt = float(data.split("_")[2])
         bal = get_bal(uid)
@@ -207,12 +211,11 @@ async def callbacks(client, query):
             
         update_bal(uid, -amt)
         
-        # Multiplier logic: 70% chance ki 2x se pehle crash ho, 30% chance 2x se upar jaye
         crash_chance = random.random()
         if crash_chance < 0.7:
-            multiplier = round(random.uniform(1.1, 1.99), 2) # Zyada tar jaldi crash
+            multiplier = round(random.uniform(1.1, 1.99), 2)
         else:
-            multiplier = round(random.uniform(2.0, 10.0), 2) # Kabhi kabhi bada dhamaka
+            multiplier = round(random.uniform(2.0, 10.0), 2)
 
         active_flights[uid] = {"multiplier": multiplier, "status": "flying", "amt": amt}
         
@@ -223,7 +226,6 @@ async def callbacks(client, query):
         )
         
         curr_multi = 1.0
-        # Speed badha di (0.5 sec delay, 0.15x jump)
         while curr_multi < multiplier:
             await asyncio.sleep(0.5) 
             if uid not in active_flights or active_flights[uid]["status"] != "flying":
@@ -243,7 +245,6 @@ async def callbacks(client, query):
                     )
                 except: pass
         
-        # Plane Crash Logic
         if uid in active_flights and active_flights[uid]["status"] == "flying":
             active_flights[uid]["status"] = "crashed"
             await query.message.edit_text(
@@ -269,7 +270,6 @@ async def callbacks(client, query):
         
         total_win = amt * curr_multi
         
-        # COMMISSION LOGIC
         if amt < 10:
             commission = 1
         else:
