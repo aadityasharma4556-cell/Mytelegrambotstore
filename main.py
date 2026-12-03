@@ -13,6 +13,11 @@ API_ID = 36521853
 API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0"
 BOT_TOKEN = "9098871491:AAF0mdD_ZFl7XcrMTvLNA-x_vBCkXol5bYE" # Yahan naya token daalein
 ADMIN_ID = 8842182370 
+
+# Aapki UPI ID yahan daalein
+ADMIN_UPI = "Aadityasharma@nyes" 
+PAYEE_NAME = "Aaditya"
+
 DATABASE_URL = "postgresql://dice_db_bfwd_user:6076A2JDlSemomGwUgZHmlS5T7eUTLw2@dpg-dc79j440916s73f1385g-a.ohio-postgres.render.com/dice_db_bfwd"
 
 # ================= WEB SERVER =================
@@ -147,7 +152,21 @@ async def callbacks(client, query):
         await query.message.edit_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
 
     elif data == "add":
-        await query.message.edit_text("💰 **Add Money**\n\nAdmin ko message karein: @PATELHERE01")
+        # Yahan aapka QR Code generate hoga
+        qr_data = f"upi://pay?pa={ADMIN_UPI}&pn={PAYEE_NAME}&cu=INR"
+        qr = qrcode.make(qr_data)
+        bio = BytesIO()
+        bio.name = 'qr.png'
+        qr.save(bio, 'PNG')
+        bio.seek(0)
+        
+        await query.message.delete()
+        await client.send_photo(
+            query.message.chat.id, 
+            photo=bio, 
+            caption=f"💰 **Add Money**\n\nNiche diye gaye QR ko scan karein aur payment karein.\n\nPayment ke baad apna UTR number yahan type karein.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]])
+        )
 
     elif data == "wd":
         if bal < 5:
@@ -155,12 +174,13 @@ async def callbacks(client, query):
             return
         await query.message.edit_text("💸 **Withdraw**\n\nApni UPI ID type karein (jaise: yourname@paytm)")
 
-# Withdraw UPI receive karne aur QR bhejne ke liye
+# Withdraw UPI receive karne ke liye
 @app.on_message(filters.text & filters.private)
 async def handle_upi(client, message):
     uid = message.from_user.id
     text = message.text.strip()
     
+    # Agar UPI ID hai
     if "@" in text and " " not in text:
         set_upi(uid, text)
         bal = get_bal(uid)
@@ -170,7 +190,6 @@ async def handle_upi(client, message):
             return
         
         # Admin ko message aur QR bhejna
-        # Yahan hum user ki UPI se QR bana rahe hain
         qr_data = f"upi://pay?pa={text}&pn=User&cu=INR"
         qr = qrcode.make(qr_data)
         bio = BytesIO()
