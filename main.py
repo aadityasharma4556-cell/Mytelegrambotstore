@@ -121,6 +121,21 @@ def set_tip_allowed(uid, status):
     finally:
         conn.close()
 
+def reset_all_balances():
+    conn = get_db()
+    if not conn: return False
+    try:
+        cur = conn.cursor()
+        cur.execute("UPDATE users SET balance = 0") # Sabka balance 0
+        conn.commit()
+        cur.close()
+        return True
+    except Exception as e:
+        print(f"Reset Bal Error: {e}")
+        return False
+    finally:
+        conn.close()
+
 init_db()
 
 # ================= BOT LOGIC =================
@@ -133,7 +148,7 @@ active_chickens = {}
 def main_menu_buttons():
     return [
         [InlineKeyboardButton("🎮 Play Games", callback_data="play_menu")],
-        [InlineKeyboardButton("💰 Check Balance", callback_data="check_balance")], # Naya Button
+        [InlineKeyboardButton("💰 Check Balance", callback_data="check_balance")],
         [InlineKeyboardButton("💳 Deposit", callback_data="deposit"), InlineKeyboardButton("💸 Withdraw", callback_data="withdraw")],
         [InlineKeyboardButton("📜 Withdraw History", callback_data="history")],
         [InlineKeyboardButton("🆘 Support (SOS)", callback_data="support")]
@@ -175,7 +190,15 @@ async def balance_cmd(client, message):
     bal = get_bal(uid)
     await message.reply_text(f"💰 **Aapka Current Balance: ₹{bal}**")
 
-# ---------- TIP & UNTIP COMMANDS ----------
+# ---------- RESET ALL COMMAND (ADMIN ONLY) ----------
+@app.on_message(filters.command("resetall") & filters.user(ADMIN_ID))
+async def resetall_cmd(client, message):
+    if reset_all_balances():
+        await message.reply_text("✅ **Sabhi users ka balance 0 kar diya gaya hai!**\n(Admin ka balance safe hai)")
+    else:
+        await message.reply_text("❌ **Error!** Database connect nahi ho raha.")
+
+# ---------- TIP COMMANDS ----------
 @app.on_message(filters.command("tip"))
 async def tip_cmd(client, message):
     args = message.text.split()
@@ -211,27 +234,36 @@ async def tip_cmd(client, message):
     try: await client.send_message(target_id, f"🎁 **Tip Received!**\n\n{message.from_user.first_name} ne aapko ₹{amt} ka tip diya hai!")
     except: pass
 
-@app.on_message(filters.command("untip") & filters.user(ADMIN_ID))
-async def untip_cmd(client, message):
+# ---------- BLOCK TIP & UNBLOCK TIP (REPLY & ID DONO) ----------
+@app.on_message(filters.command(["blocktip", "btip"]) & filters.user(ADMIN_ID))
+async def blocktip_cmd(client, message):
     args = message.text.split()
-    if len(args) == 2:
+    if message.reply_to_message:
+        target_id = message.reply_to_message.from_user.id
+        set_tip_allowed(target_id, False)
+        await message.reply_text(f"🚫 **User `{target_id}` ko tip dene se block kar diya gaya hai!**")
+    elif len(args) == 2:
         try:
             target_id = int(args[1])
             set_tip_allowed(target_id, False)
             await message.reply_text(f"🚫 **User `{target_id}` ko tip dene se block kar diya gaya hai!**")
         except: await message.reply_text("❌ Galat User ID.")
-    else: await message.reply_text("❌ Format: `/untip <User_ID>`")
+    else: await message.reply_text("❌ Format: `/blocktip <User_ID>` ya kisi ke message par reply karke `/blocktip` likhein.")
 
 @app.on_message(filters.command("tip1") & filters.user(ADMIN_ID))
 async def tip1_cmd(client, message):
     args = message.text.split()
-    if len(args) == 2:
+    if message.reply_to_message:
+        target_id = message.reply_to_message.from_user.id
+        set_tip_allowed(target_id, True)
+        await message.reply_text(f"✅ **User `{target_id}` ko tip dene ki permission wapas de di gayi hai!**")
+    elif len(args) == 2:
         try:
             target_id = int(args[1])
             set_tip_allowed(target_id, True)
             await message.reply_text(f"✅ **User `{target_id}` ko tip dene ki permission wapas de di gayi hai!**")
         except: await message.reply_text("❌ Galat User ID.")
-    else: await message.reply_text("❌ Format: `/tip1 <User_ID>`")
+    else: await message.reply_text("❌ Format: `/tip1 <User_ID>` ya kisi ke message par reply karke `/tip1` likhein.")
 
 # ---------- ADMIN COMMAND ----------
 @app.on_message(filters.command("admin") & filters.user(ADMIN_ID))
@@ -300,7 +332,7 @@ async def callbacks(client, query):
         game_name = {"dice": "🎲 Dice Game", "plane": "✈️ Air Plane", "chicken": "🐔 Chicken Road"}.get(game_type, "Game")
         await query.message.edit_text(f"{game_name}\n\n💰 Balance: ₹{bal}\n\n**Apna bet amount type karein** (koi bhi amount):")
 
-    # ---------- AIRPLANE GAME (MAX 1.8x) ----------
+    # ---------- AIRPLANE GAME ----------
     elif data.startswith("plane_start_"):
         amt = float(data.split("_")[2])
         if get_bal(uid) < amt: await query.answer("❌ Balance kam hai!", show_alert=True); return
@@ -341,7 +373,7 @@ async def callbacks(client, query):
         await query.message.edit_text(f"✅ **Cashout Successful!**\n\n📈 **Multiplier:** {curr_multi:.2f}x\n💰 **Bet:** ₹{amt}\n💵 **Total Win:** ₹{final_win:.2f}\n*(Commission: ₹{commission} kata gaya)*", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]))
         del active_flights[uid]
 
-    # ---------- CHICKEN ROAD GAME (CASHOUT ADDED) ----------
+    # ---------- CHICKEN ROAD GAME ----------
     elif data.startswith("chicken_start_"):
         amt = float(data.split("_")[2])
         if get_bal(uid) < amt: await query.answer("❌ Balance kam hai!", show_alert=True); return
@@ -462,7 +494,7 @@ async def callbacks(client, query):
             except: pass
 
 # ---------- TEXT HANDLER ----------
-@app.on_message(filters.text & ~filters.command(["start", "admin", "tip", "untip", "tip1", "balance", "bal"]))
+@app.on_message(filters.text & ~filters.command(["start", "admin", "tip", "blocktip", "btip", "tip1", "balance", "bal", "resetall"]))
 async def handle_text(client, message):
     uid = message.from_user.id
     text = message.text.strip()
