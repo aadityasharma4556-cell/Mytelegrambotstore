@@ -14,7 +14,7 @@ API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0"
 BOT_TOKEN = "9098871491:AAF0mdD_ZFl7XcrMTvLNA-x_vBCkXol5bYE" # Yahan naya token daalein
 ADMIN_ID = 8842182370 
 
-# Aapki UPI ID yahan daalein
+# Aapki UPI ID (Deposit ke liye)
 ADMIN_UPI = "Aadityasharma@nyes" 
 PAYEE_NAME = "Aaditya"
 
@@ -49,7 +49,7 @@ def init_db():
         print("Database initialized successfully.")
 
 def get_bal(uid):
-    if uid == ADMIN_ID: return 9999999.0 # Admin unlimited
+    if uid == ADMIN_ID: return 9999999.0
     conn = get_db()
     if not conn: return 0.0
     cur = conn.cursor()
@@ -90,6 +90,9 @@ init_db()
 
 # ================= BOT LOGIC =================
 app = Client("my_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
+
+# State manage karne ke liye variables
+user_states = {}
 
 @app.on_message(filters.command("start"))
 async def start(client, message):
@@ -152,53 +155,104 @@ async def callbacks(client, query):
         await query.message.edit_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
 
     elif data == "add":
-        # Yahan aapka QR Code generate hoga
-        qr_data = f"upi://pay?pa={ADMIN_UPI}&pn={PAYEE_NAME}&cu=INR"
-        qr = qrcode.make(qr_data)
-        bio = BytesIO()
-        bio.name = 'qr.png'
-        qr.save(bio, 'PNG')
-        bio.seek(0)
-        
-        await query.message.delete()
-        await client.send_photo(
-            query.message.chat.id, 
-            photo=bio, 
-            caption=f"💰 **Add Money**\n\nNiche diye gaye QR ko scan karein aur payment karein.\n\nPayment ke baad apna UTR number yahan type karein.",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]])
-        )
+        user_states[uid] = {"action": "deposit_amount"}
+        await query.message.edit_text("💰 **Add Money**\n\nKitne rupaye add karne hain? (Sirf number type karein, jaise: 100)")
 
     elif data == "wd":
         if bal < 5:
             await query.answer("❌ Min ₹5 chahiye!", show_alert=True)
             return
-        await query.message.edit_text("💸 **Withdraw**\n\nApni UPI ID type karein (jaise: yourname@paytm)")
+        user_states[uid] = {"action": "withdraw_amount"}
+        await query.message.edit_text("💸 **Withdraw**\n\nKitne rupaye withdraw karne hain? (Sirf number type karein, jaise: 50)")
 
-# Withdraw UPI receive karne ke liye
+# Message Handler (Amount aur UTR ke liye)
 @app.on_message(filters.text & filters.private)
-async def handle_upi(client, message):
+async def handle_text(client, message):
     uid = message.from_user.id
     text = message.text.strip()
-    
-    # Agar UPI ID hai
-    if "@" in text and " " not in text:
-        set_upi(uid, text)
-        bal = get_bal(uid)
+
+    if uid not in user_states:
+        return
+
+    state = user_states[uid]["action"]
+
+    # Deposit Amount
+    if state == "deposit_amount":
+        try:
+            amt = float(text)
+            if amt < 10:
+                await message.reply_text("❌ Minimum ₹10 add kar sakte hain.")
+                return
+            
+            user_states[uid] = {"action": "deposit_utr", "amount": amt}
+            
+            qr_data = f"upi://pay?pa={ADMIN_UPI}&pn={PAYEE_NAME}&cu=INR&am={amt}"
+            qr = qrcode.make(qr_data)
+            bio = BytesIO(); bio.name = 'qr.png'; qr.save(bio, 'PNG'); bio.seek(0)
+            
+            await client.send_photo(
+                message.chat.id, 
+                photo=bio, 
+                caption=f"💰 **Deposit ₹{amt}**\n\nQR scan karein aur payment karein.\nPayment ke baad **12-digit UTR** number yahan type karein."
+            )
+        except:
+            await message.reply_text("❌ Galat number. Sirf amount type karein (jaise: 100).")
+
+    # Deposit UTR
+    elif state == "deposit_utr":
+        amt = user_states[uid]["amount"]
+        if text.isdigit() and len(text) >= 10:
+            await client.send_message(ADMIN_ID, f"🚨 **DEPOSIT REQUEST**\nUser: `{uid}`\nAmt: ₹{amt}\nUTR: `{text}`\n\nApprove karne ke liye `/approve {uid} {amt}` type karein.")
+            await message.reply_text("⏳ Admin ko request bhej di gayi. Wait karein.")
+            del user_states[uid]
+        else:
+            await message.reply_text("❌ Galat UTR. 12-digit UTR type karein.")
+
+    # Withdraw Amount
+    elif state == "withdraw_amount":
+        try:
+            amt = float(text)
+            bal = get_bal(uid)
+            if amt < 5:
+                await message.reply_text("❌ Minimum ₹5 withdraw kar sakte hain.")
+                return
+            if amt > bal:
+                await message.reply_text("❌ Aapke paas itna balance nahi hai.")
+                return
+            
+            user_states[uid] = {"action": "withdraw_upi", "amount": amt}
+            await message.reply_text(f"💸 **Withdraw ₹{amt}**\n\nApni UPI ID type karein (jaise: yourname@paytm)")
+        except:
+            await message.reply_text("❌ Galat number. Sirf amount type karein (jaise: 50).")
+
+    # Withdraw UPI
+    elif state == "withdraw_upi":
+        amt = user_states[uid]["amount"]
+        if "@" in text and " " not in text:
+            set_upi(uid, text)
+            await client.send_message(ADMIN_ID, f"🚨 **WITHDRAW REQUEST**\nUser: `{uid}`\nAmt: ₹{amt}\nUPI: `{text}`\n\nApprove karne ke liye `/approve {uid} -{amt}` type karein.")
+            await message.reply_text(f"✅ Request bhej di gayi. ₹{amt} approve hone par aayega.")
+            del user_states[uid]
+        else:
+            await message.reply_text("❌ Galat UPI ID. Sahi format mein type karein.")
+
+# Approve Command (Admin ke liye)
+@app.on_message(filters.command("approve") & filters.user(ADMIN_ID))
+async def approve_command(client, message):
+    try:
+        args = message.text.split()
+        target_uid = int(args[1])
+        amt = float(args[2])
         
-        if bal < 5:
-            await message.reply_text("❌ Min ₹5 balance chahiye.")
-            return
+        update_bal(target_uid, amt)
+        await message.reply_text(f"✅ User `{target_uid}` ka balance ₹{amt} se update kar diya gaya.")
         
-        # Admin ko message aur QR bhejna
-        qr_data = f"upi://pay?pa={text}&pn=User&cu=INR"
-        qr = qrcode.make(qr_data)
-        bio = BytesIO()
-        bio.name = 'qr.png'
-        qr.save(bio, 'PNG')
-        bio.seek(0)
-        
-        await client.send_photo(ADMIN_ID, photo=bio, caption=f"🚨 **WITHDRAW REQUEST**\nUser: `{uid}`\nAmt: ₹{bal}\nUPI: `{text}`\n\nIs UPI par payment karein.")
-        await message.reply_text(f"✅ Request bhej di gayi. ₹{bal} approve hone par aayega.")
+        if amt > 0:
+            await client.send_message(target_uid, f"✅ Deposit approve! ₹{amt} add hue.")
+        else:
+            await client.send_message(target_uid, f"✅ Withdraw approve! ₹{abs(amt)} bhej diye gaye.")
+    except:
+        await message.reply_text("❌ Format: `/approve <user_id> <amount>`")
 
 # ================= START =================
 if __name__ == "__main__":
