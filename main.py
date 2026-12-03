@@ -13,6 +13,11 @@ API_ID = 36521853
 API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0"
 BOT_TOKEN = "9098871491:AAF0mdD_ZFl7XcrMTvLNA-x_vBCkXol5bYE"
 ADMIN_ID = 8842182370 
+
+# Yahan apni Private Channel ID daalein (jaise: -1001234567890)
+CHANNEL_ID = -1001234567890 
+CHANNEL_LINK = "https://t.me/+YOUR_INVITE_LINK" # Channel ka invite link
+
 ADMIN_UPI = "Aadityasharma@nyes" 
 PAYEE_NAME = "Aaditya"
 DATABASE_URL = "postgresql://dice_db_bfwd_user:6076A2JDlSemomGwUgZHmlS5T7eUTLw2@dpg-dc79j440916s73f1385g-a.ohio-postgres.render.com/dice_db_bfwd"
@@ -88,10 +93,31 @@ init_db()
 app = Client("my_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
 user_states = {}
 
+# Check Join Function
+async def check_join(client, uid):
+    try:
+        # Bot ko channel ka admin hona chahiye
+        member = await client.get_chat_member(CHANNEL_ID, uid)
+        if member.status in ["member", "administrator", "creator"]:
+            return True
+        return False
+    except Exception as e:
+        print(f"Join Error: {e}")
+        return False
+
 @app.on_message(filters.command("start"))
 async def start(client, message):
     uid = message.from_user.id
     update_bal(uid, 0)
+    
+    if not await check_join(client, uid):
+        buttons = [
+            [InlineKeyboardButton("📢 Join Private Channel", url=CHANNEL_LINK)],
+            [InlineKeyboardButton("✅ Verify / Try Again", callback_data="verify_join")]
+        ]
+        await message.reply_text("⚠️ **Bot use karne ke liye pehle Private Channel join karein aur Request bhejein!**", reply_markup=InlineKeyboardMarkup(buttons))
+        return
+
     bal = get_bal(uid)
     buttons = [
         [InlineKeyboardButton("🎮 Play Dice", callback_data="play_menu")],
@@ -99,6 +125,21 @@ async def start(client, message):
         [InlineKeyboardButton("📜 Withdraw History", callback_data="history")]
     ]
     await message.reply_text(f"🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
+
+@app.on_callback_query(filters.regex("^verify_join$"))
+async def verify_join_callback(client, query):
+    uid = query.from_user.id
+    if await check_join(client, uid):
+        await query.message.delete()
+        bal = get_bal(uid)
+        buttons = [
+            [InlineKeyboardButton("🎮 Play Dice", callback_data="play_menu")],
+            [InlineKeyboardButton("💰 Deposit", callback_data="deposit"), InlineKeyboardButton("💸 Withdraw", callback_data="withdraw")],
+            [InlineKeyboardButton("📜 Withdraw History", callback_data="history")]
+        ]
+        await query.message.reply_text(f"✅ **Verified!**\n\n🎲 **Dice Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(buttons))
+    else:
+        await query.answer("❌ Aapne abhi tak channel join nahi kiya ya Request accept nahi hui!", show_alert=True)
 
 # --- TIP COMMAND ---
 @app.on_message(filters.command("tip"))
@@ -136,7 +177,8 @@ async def tip_command(client, message):
 async def admin_command(client, message):
     buttons = [
         [InlineKeyboardButton("➕ Add Balance", callback_data="admin_add_bal"), InlineKeyboardButton("📢 Broadcast", callback_data="admin_broadcast")],
-        [InlineKeyboardButton("👥 All Users", callback_data="admin_users"), InlineKeyboardButton("⏳ Pending Withdraws", callback_data="admin_pending")]
+        [InlineKeyboardButton("👥 All Users", callback_data="admin_users"), InlineKeyboardButton("⏳ Pending Withdraws", callback_data="admin_pending")],
+        [InlineKeyboardButton("📢 Add Channel", callback_data="admin_add_channel")] # Naya Button
     ]
     await message.reply_text("👑 **Admin Panel**\n\nKya karna hai?", reply_markup=InlineKeyboardMarkup(buttons))
 
@@ -182,10 +224,15 @@ async def callbacks(client, query):
         buttons.append([InlineKeyboardButton("🔙 Back", callback_data="admin_back")])
         await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup(buttons))
 
+    elif data == "admin_add_channel":
+        await query.message.edit_text("📢 **Channel Add karein**\n\nYahan apna channel link type karein (jaise: https://t.me/+abcd):")
+        user_states[uid] = {"action": "admin_add_channel_link"}
+
     elif data == "admin_back":
         buttons = [
             [InlineKeyboardButton("➕ Add Balance", callback_data="admin_add_bal"), InlineKeyboardButton("📢 Broadcast", callback_data="admin_broadcast")],
-            [InlineKeyboardButton("👥 All Users", callback_data="admin_users"), InlineKeyboardButton("⏳ Pending Withdraws", callback_data="admin_pending")]
+            [InlineKeyboardButton("👥 All Users", callback_data="admin_users"), InlineKeyboardButton("⏳ Pending Withdraws", callback_data="admin_pending")],
+            [InlineKeyboardButton("📢 Add Channel", callback_data="admin_add_channel")]
         ]
         await query.message.edit_text("👑 **Admin Panel**\n\nKya karna hai?", reply_markup=InlineKeyboardMarkup(buttons))
 
@@ -193,7 +240,7 @@ async def callbacks(client, query):
         _, t_uid, amt = data.split("_")
         t_uid = int(t_uid)
         amt = float(amt)
-        update_bal(t_uid, amt) # Admin gives balance
+        update_bal(t_uid, amt)
         conn = get_db()
         cur = conn.cursor()
         cur.execute("UPDATE withdraws SET status='Success' WHERE user_id=%s AND amount=%s AND status='Pending'", (t_uid, amt))
@@ -247,7 +294,7 @@ async def callbacks(client, query):
             await query.answer("❌ Balance kam hai!", show_alert=True)
             return
 
-        # Yahan Telegram ka Dice roll hoga
+        # Yahan Telegram ka real dice roll hoga
         dice_msg = await client.send_dice(chat_id=query.message.chat.id, emoji="🎲")
         dice_value = dice_msg.dice.value
         res = "s" if dice_value <= 3 else "b"
@@ -332,6 +379,10 @@ async def handle_text(client, message):
                 success += 1
             except: pass
         await message.reply_text(f"✅ Message {success} users ko bhej diya gaya.")
+        del user_states[uid]
+
+    elif state == "admin_add_channel_link":
+        await message.reply_text(f"✅ Channel link saved: `{text}`\n\nAb is link ko code ke upar CHANNEL_LINK mein daal do aur bot restart karo.")
         del user_states[uid]
 
     elif state == "deposit_amount":
