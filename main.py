@@ -9,7 +9,7 @@ from threading import Thread
 # ================= CONFIG =================
 API_ID = 36521853
 API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0"
-BOT_TOKEN = "9068348480:AAHXSY0spKToPR8HQWTca2u3X3_0MTpkNmk" # Yahan naya token daalein
+BOT_TOKEN = "9098871491:AAF0mdD_ZFl7XcrMTvLNA-x_vBCkXol5bYE" # Yahan naya token daalein
 ADMIN_ID = 8842182370 
 DATABASE_URL = "postgresql://dice_db_bfwd_user:6076A2JDlSemomGwUgZHmlS5T7eUTLw2@dpg-dc79j440916s73f1385g-a.ohio-postgres.render.com/dice_db_bfwd"
 
