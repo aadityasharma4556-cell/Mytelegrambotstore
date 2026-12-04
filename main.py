@@ -45,11 +45,8 @@ def init_db():
             cur.execute('''CREATE TABLE IF NOT EXISTS withdraws (id SERIAL PRIMARY KEY, user_id BIGINT, amount REAL, status TEXT DEFAULT 'Pending')''')
             conn.commit()
             cur.close()
-            print("Database initialized successfully.")
-        except Exception as e:
-            print(f"Init DB Error: {e}")
-        finally:
-            conn.close()
+        except Exception as e: print(e)
+        finally: conn.close()
 
 def get_bal(uid):
     if uid == ADMIN_ID: return 9999999.0
@@ -61,10 +58,8 @@ def get_bal(uid):
         res = cur.fetchone()
         cur.close()
         return res[0] if res else 0.0
-    except Exception:
-        return 0.0
-    finally:
-        conn.close()
+    except Exception: return 0.0
+    finally: conn.close()
 
 def update_bal(uid, amt):
     if uid == ADMIN_ID: return
@@ -76,10 +71,8 @@ def update_bal(uid, amt):
         cur.execute("UPDATE users SET balance = balance + %s WHERE user_id=%s", (amt, uid))
         conn.commit()
         cur.close()
-    except Exception as e:
-        print(f"Update Bal Error: {e}")
-    finally:
-        conn.close()
+    except Exception as e: print(f"Update Bal Error: {e}")
+    finally: conn.close()
 
 def set_upi(uid, upi):
     conn = get_db()
@@ -90,10 +83,8 @@ def set_upi(uid, upi):
         cur.execute("UPDATE users SET upi=%s WHERE user_id=%s", (upi, uid))
         conn.commit()
         cur.close()
-    except Exception as e:
-        print(f"Set UPI Error: {e}")
-    finally:
-        conn.close()
+    except Exception as e: print(f"Set UPI Error: {e}")
+    finally: conn.close()
 
 def check_tip_allowed(uid):
     conn = get_db()
@@ -116,25 +107,25 @@ def set_tip_allowed(uid, status):
         cur.execute("UPDATE users SET tip_allowed = %s WHERE user_id=%s", (status, uid))
         conn.commit()
         cur.close()
-    except Exception as e:
-        print(f"Set Tip Error: {e}")
-    finally:
-        conn.close()
+    except Exception as e: print(f"Set Tip Error: {e}")
+    finally: conn.close()
 
 def reset_all_balances():
     conn = get_db()
     if not conn: return False
     try:
-        cur = conn.cursor()
-        cur.execute("UPDATE users SET balance = 0") # Sabka balance 0
-        conn.commit()
-        cur.close()
-        return True
-    except Exception as e:
-        print(f"Reset Bal Error: {e}")
-        return False
-    finally:
-        conn.close()
+        cur = conn.cursor(); cur.execute("UPDATE users SET balance = 0"); conn.commit(); cur.close(); return True
+    except Exception: return False
+    finally: conn.close()
+
+def reset_single_balance(uid):
+    if uid == ADMIN_ID: return False
+    conn = get_db()
+    if not conn: return False
+    try:
+        cur = conn.cursor(); cur.execute("UPDATE users SET balance = 0 WHERE user_id = %s", (uid,)); conn.commit(); cur.close(); return True
+    except Exception: return False
+    finally: conn.close()
 
 init_db()
 
@@ -156,8 +147,8 @@ def main_menu_buttons():
 
 def game_menu_buttons():
     return [
-        [InlineKeyboardButton("🎲 Dice Game", callback_data="game_dice"), InlineKeyboardButton("✈️ Air Plane", callback_data="game_plane")],
-        [InlineKeyboardButton("🐔 Chicken Road", callback_data="game_chicken")],
+        [InlineKeyboardButton("🎲 Dice Game", callback_data="game_dice"), InlineKeyboardButton("🎯 Dart Game", callback_data="game_dart")],
+        [InlineKeyboardButton("✈️ Air Plane", callback_data="game_plane"), InlineKeyboardButton("🐔 Chicken Road", callback_data="game_chicken")],
         [InlineKeyboardButton("🔙 Back", callback_data="back")]
     ]
 
@@ -180,95 +171,79 @@ async def start_cmd(client, message):
             reply_markup=InlineKeyboardMarkup(main_menu_buttons())
         )
     except Exception as e:
-        print(f"Start Error: {e}")
-        await message.reply_text("⚠️ **Database Error!** Thodi der baad try karein.", reply_markup=InlineKeyboardMarkup(main_menu_buttons()))
+        await message.reply_text("⚠️ **Database Error!**", reply_markup=InlineKeyboardMarkup(main_menu_buttons()))
 
-# ---------- BALANCE COMMAND ----------
+# ---------- BALANCE, RESET, TIP ----------
 @app.on_message(filters.command(["balance", "bal"]))
 async def balance_cmd(client, message):
-    uid = message.from_user.id
-    bal = get_bal(uid)
-    await message.reply_text(f"💰 **Aapka Current Balance: ₹{bal}**")
+    await message.reply_text(f"💰 **Aapka Balance: ₹{get_bal(message.from_user.id)}**")
 
-# ---------- RESET ALL COMMAND (ADMIN ONLY) ----------
 @app.on_message(filters.command("resetall") & filters.user(ADMIN_ID))
 async def resetall_cmd(client, message):
-    if reset_all_balances():
-        await message.reply_text("✅ **Sabhi users ka balance 0 kar diya gaya hai!**\n(Admin ka balance safe hai)")
-    else:
-        await message.reply_text("❌ **Error!** Database connect nahi ho raha.")
+    if reset_all_balances(): await message.reply_text("✅ **Sabka balance 0!**")
+    else: await message.reply_text("❌ **Error!**")
 
-# ---------- TIP COMMANDS ----------
+@app.on_message(filters.command("reset") & filters.user(ADMIN_ID))
+async def reset_single_cmd(client, message):
+    args = message.text.split()
+    if message.reply_to_message:
+        target_id = message.reply_to_message.from_user.id
+        if target_id == ADMIN_ID: await message.reply_text("❌ Admin reset nahi hoga!"); return
+        if reset_single_balance(target_id): await message.reply_text(f"✅ **User `{target_id}` reset!**")
+    elif len(args) == 2:
+        try:
+            target_id = int(args[1])
+            if target_id == ADMIN_ID: await message.reply_text("❌ Admin reset nahi hoga!"); return
+            if reset_single_balance(target_id): await message.reply_text(f"✅ **User `{target_id}` reset!**")
+        except: await message.reply_text("❌ Galat ID.")
+    else: await message.reply_text("❌ Format: `/reset <ID>` ya reply karein.")
+
 @app.on_message(filters.command("tip"))
 async def tip_cmd(client, message):
     args = message.text.split()
     if message.reply_to_message:
         target_user = message.reply_to_message.from_user
-        if target_user.id == message.from_user.id:
-            await message.reply_text("❌ Aap khud ko tip nahi de sakte!"); return
-        if target_user.is_bot:
-            await message.reply_text("❌ Bot ko tip nahi de sakte!"); return
-        try:
-            amt = float(args[1]); target_id = target_user.id; target_name = target_user.first_name
-        except:
-            await message.reply_text("❌ Galat format! Sahi tarika: Kisi ke message ko reply karke `/tip 10` likhein."); return
+        if target_user.id == message.from_user.id: await message.reply_text("❌ Khud ko tip nahi!"); return
+        try: amt = float(args[1]); target_id = target_user.id; target_name = target_user.first_name
+        except: await message.reply_text("❌ Format: `/tip 10`"); return
     elif len(args) == 3:
-        try:
-            target_id = int(args[1]); amt = float(args[2]); target_name = f"User {target_id}"
-        except:
-            await message.reply_text("❌ Galat format! Sahi tarika: `/tip <User_ID> <Amount>`"); return
-    else:
-        await message.reply_text("❌ **Tip kaise dein?**\n\n1️⃣ Reply karke: `/tip 10`\n2️⃣ User ID se: `/tip 12345678 50`"); return
+        try: target_id = int(args[1]); amt = float(args[2]); target_name = f"User {target_id}"
+        except: await message.reply_text("❌ Format: `/tip <ID> <Amount>`"); return
+    else: await message.reply_text("❌ Format: `/tip 10`"); return
 
-    if not check_tip_allowed(message.from_user.id):
-        await message.reply_text("❌ Admin ne aapko tip dene se block kar diya hai! (Untip laga hua hai)"); return
+    if not check_tip_allowed(message.from_user.id): await message.reply_text("❌ Aap block hain!"); return
+    if amt <= 0: await message.reply_text("❌ Amount 0 se zyada."); return
+    if get_bal(message.from_user.id) < amt: await message.reply_text("❌ Balance kam hai."); return
+    if target_id == message.from_user.id: await message.reply_text("❌ Khud ko tip nahi!"); return
 
-    if amt <= 0: await message.reply_text("❌ Amount 0 se zyada hona chahiye."); return
-    sender_bal = get_bal(message.from_user.id)
-    if sender_bal < amt: await message.reply_text(f"❌ Aapke paas balance kam hai. Aapka balance: ₹{sender_bal}"); return
-    if target_id == message.from_user.id: await message.reply_text("❌ Aap khud ko tip nahi de sakte!"); return
-
-    update_bal(message.from_user.id, -amt)
-    update_bal(target_id, amt)
+    update_bal(message.from_user.id, -amt); update_bal(target_id, amt)
     await message.reply_text(f"🎁 **Tip Successful!**\n\n👤 **{message.from_user.first_name}** ne **{target_name}** ko ₹{amt} ka tip diya!")
-    try: await client.send_message(target_id, f"🎁 **Tip Received!**\n\n{message.from_user.first_name} ne aapko ₹{amt} ka tip diya hai!")
-    except: pass
 
-# ---------- BLOCK TIP & UNBLOCK TIP (REPLY & ID DONO) ----------
 @app.on_message(filters.command(["blocktip", "btip"]) & filters.user(ADMIN_ID))
 async def blocktip_cmd(client, message):
     args = message.text.split()
     if message.reply_to_message:
         target_id = message.reply_to_message.from_user.id
-        set_tip_allowed(target_id, False)
-        await message.reply_text(f"🚫 **User `{target_id}` ko tip dene se block kar diya gaya hai!**")
+        set_tip_allowed(target_id, False); await message.reply_text(f"🚫 **User `{target_id}` block!**")
     elif len(args) == 2:
-        try:
-            target_id = int(args[1])
-            set_tip_allowed(target_id, False)
-            await message.reply_text(f"🚫 **User `{target_id}` ko tip dene se block kar diya gaya hai!**")
-        except: await message.reply_text("❌ Galat User ID.")
-    else: await message.reply_text("❌ Format: `/blocktip <User_ID>` ya kisi ke message par reply karke `/blocktip` likhein.")
+        try: target_id = int(args[1]); set_tip_allowed(target_id, False); await message.reply_text(f"🚫 **User `{target_id}` block!**")
+        except: await message.reply_text("❌ Galat ID.")
+    else: await message.reply_text("❌ Format: `/blocktip <ID>`")
 
 @app.on_message(filters.command("tip1") & filters.user(ADMIN_ID))
 async def tip1_cmd(client, message):
     args = message.text.split()
     if message.reply_to_message:
         target_id = message.reply_to_message.from_user.id
-        set_tip_allowed(target_id, True)
-        await message.reply_text(f"✅ **User `{target_id}` ko tip dene ki permission wapas de di gayi hai!**")
+        set_tip_allowed(target_id, True); await message.reply_text(f"✅ **User `{target_id}` unblock!**")
     elif len(args) == 2:
-        try:
-            target_id = int(args[1])
-            set_tip_allowed(target_id, True)
-            await message.reply_text(f"✅ **User `{target_id}` ko tip dene ki permission wapas de di gayi hai!**")
-        except: await message.reply_text("❌ Galat User ID.")
-    else: await message.reply_text("❌ Format: `/tip1 <User_ID>` ya kisi ke message par reply karke `/tip1` likhein.")
+        try: target_id = int(args[1]); set_tip_allowed(target_id, True); await message.reply_text(f"✅ **User `{target_id}` unblock!**")
+        except: await message.reply_text("❌ Galat ID.")
+    else: await message.reply_text("❌ Format: `/tip1 <ID>`")
 
-# ---------- ADMIN COMMAND ----------
 @app.on_message(filters.command("admin") & filters.user(ADMIN_ID))
 async def admin_command(client, message):
-    await message.reply_text("👑 **Admin Panel**\n\nKya karna hai?", reply_markup=InlineKeyboardMarkup(admin_menu_buttons()))
+    await message.reply_text("👑 **Admin Panel**", reply_markup=InlineKeyboardMarkup(admin_menu_buttons()))
 
 # ---------- CALLBACKS ----------
 @app.on_callback_query()
@@ -277,151 +252,131 @@ async def callbacks(client, query):
     data = query.data
 
     if data.startswith("admin_") and uid != ADMIN_ID:
-        await query.answer("❌ Yeh sirf Admin ke liye hai!", show_alert=True); return
+        await query.answer("❌ Sirf Admin!", show_alert=True); return
 
     if data == "check_balance":
-        bal = get_bal(uid)
-        await query.answer(f"💰 Aapka Balance: ₹{bal}", show_alert=True)
-
+        await query.answer(f"💰 Balance: ₹{get_bal(uid)}", show_alert=True)
     elif data == "support":
         user_states[uid] = {"action": "support_ticket"}
-        await query.message.edit_text("🆘 **Support**\n\nKripya apni problem type karein. Aapka message direct Admin ko jayega.")
-
+        await query.message.edit_text("🆘 **Support**\n\nProblem type karein:")
     elif data == "admin_add_bal":
         user_states[uid] = {"action": "admin_add_bal_uid"}
-        await query.message.edit_text("📝 Kis user ko balance dena hai? **User ID** type karein:")
-
+        await query.message.edit_text("📝 **User ID type karein:**")
     elif data == "admin_broadcast":
         user_states[uid] = {"action": "admin_broadcast_msg"}
-        await query.message.edit_text("📢 Broadcast message type karein:")
-
+        await query.message.edit_text("📢 **Broadcast msg type karein:**")
     elif data == "admin_users":
-        conn = get_db()
-        if not conn: return
-        cur = conn.cursor(); cur.execute("SELECT user_id, balance FROM users"); users = cur.fetchall(); conn.close()
+        conn = get_db(); cur = conn.cursor(); cur.execute("SELECT user_id, balance FROM users"); users = cur.fetchall(); conn.close()
         text = f"👥 **Total Users: {len(users)}**\n\n"
         for u in users[:20]: text += f"ID: `{u[0]}` | Bal: ₹{u[1]}\n"
         await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="admin_back")]]))
-
     elif data == "admin_pending":
-        conn = get_db()
-        if not conn: return
-        cur = conn.cursor(); cur.execute("SELECT user_id, amount FROM withdraws WHERE status='Pending'"); withdraws = cur.fetchall(); conn.close()
+        conn = get_db(); cur = conn.cursor(); cur.execute("SELECT user_id, amount FROM withdraws WHERE status='Pending'"); withdraws = cur.fetchall(); conn.close()
         if not withdraws:
             await query.message.edit_text("✅ Koi pending withdraw nahi.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="admin_back")]])); return
         text = "⏳ **Pending Withdraws:**\n\n"; buttons = []
         for w in withdraws:
             text += f"User: `{w[0]}` | Amt: ₹{w[1]}\n"
-            buttons.append([InlineKeyboardButton(f"✅ Approve {w[1]} ({w[0]})", callback_data=f"w_app_{w[0]}_{w[1]}")])
+            buttons.append([InlineKeyboardButton(f"✅ Approve {w[1]}", callback_data=f"w_app_{w[0]}_{w[1]}")])
         buttons.append([InlineKeyboardButton("🔙 Back", callback_data="admin_back")])
         await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup(buttons))
-
     elif data == "admin_back":
         user_states.pop(uid, None)
-        await query.message.edit_text("👑 **Admin Panel**\n\nKya karna hai?", reply_markup=InlineKeyboardMarkup(admin_menu_buttons()))
-
+        await query.message.edit_text("👑 **Admin Panel**", reply_markup=InlineKeyboardMarkup(admin_menu_buttons()))
     elif data == "play_menu":
         user_states.pop(uid, None)
-        bal = get_bal(uid)
-        await query.message.edit_text(f"🎮 **Game Menu**\n\n💰 Balance: ₹{bal}\n\nKaunsa game khelna hai?", reply_markup=InlineKeyboardMarkup(game_menu_buttons()))
-
+        await query.message.edit_text(f"🎮 **Game Menu**\n\n💰 Balance: ₹{get_bal(uid)}\n\nGame chunein:", reply_markup=InlineKeyboardMarkup(game_menu_buttons()))
     elif data.startswith("game_"):
         game_type = data.split("_")[1]
-        bal = get_bal(uid)
         user_states[uid] = {"action": "bet_amount_input", "game": game_type}
-        game_name = {"dice": "🎲 Dice Game", "plane": "✈️ Air Plane", "chicken": "🐔 Chicken Road"}.get(game_type, "Game")
-        await query.message.edit_text(f"{game_name}\n\n💰 Balance: ₹{bal}\n\n**Apna bet amount type karein** (koi bhi amount):")
+        game_name = {"dice": "🎲 Dice", "dart": "🎯 Dart", "plane": "✈️ Air Plane", "chicken": "🐔 Chicken Road"}.get(game_type, "Game")
+        await query.message.edit_text(f"{game_name}\n\n💰 Balance: ₹{get_bal(uid)}\n\n**Bet amount type karein:**")
 
-    # ---------- AIRPLANE GAME ----------
+    # ---------- AIRPLANE (40% WIN, 60% LOSS, MAX 2.8x) ----------
     elif data.startswith("plane_start_"):
         amt = float(data.split("_")[2])
-        if get_bal(uid) < amt: await query.answer("❌ Balance kam hai!", show_alert=True); return
+        if get_bal(uid) < amt: await query.answer("❌ Balance kam!", show_alert=True); return
         update_bal(uid, -amt)
         
-        if random.random() < 0.70: multiplier = round(random.uniform(1.10, 1.70), 2)
-        else: multiplier = round(random.uniform(1.71, 1.80), 2)
+        # 60% loss logic, 40% win
+        if random.random() < 0.60: 
+            multiplier = round(random.uniform(1.10, 2.2), 2) # Jaldi crash
+        else: 
+            multiplier = round(random.uniform(2.2, 2.8), 2) # 2.8x tak jayega
 
         active_flights[uid] = {"multiplier": multiplier, "status": "flying", "amt": amt}
-        await query.message.edit_text(f"✈️ **Plane Ud Raha Hai...**\n\n💰 **Bet:** ₹{amt}\n📈 **Current Multiplier:** 1.0x\n\nJaldi se CASHOUT dabayein!", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💰 CASHOUT (1.0x)", callback_data="plane_cashout")]]))
+        await query.message.edit_text(f"✈️ **Plane Ud Raha Hai...**\n\n💰 **Bet:** ₹{amt}\n📈 **Multiplier:** 1.0x", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💰 CASHOUT (1.0x)", callback_data="plane_cashout")]]))
         
         curr_multi = 1.0
         while curr_multi < multiplier:
             await asyncio.sleep(0.5) 
             if uid not in active_flights or active_flights[uid]["status"] != "flying": return 
-            curr_multi += 0.10
+            curr_multi += 0.15
             if curr_multi >= multiplier: curr_multi = multiplier; break
             if uid in active_flights:
-                try: await query.message.edit_text(f"✈️ **Plane Ud Raha Hai...**\n\n💰 **Bet:** ₹{amt}\n📈 **Current Multiplier:** {curr_multi:.2f}x\n\nJaldi se CASHOUT dabayein!", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(f"💰 CASHOUT ({curr_multi:.2f}x)", callback_data="plane_cashout")]]))
+                try: await query.message.edit_text(f"✈️ **Plane Ud Raha Hai...**\n\n💰 **Bet:** ₹{amt}\n📈 **Multiplier:** {curr_multi:.2f}x", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(f"💰 CASHOUT ({curr_multi:.2f}x)", callback_data="plane_cashout")]]))
                 except: pass
-        
         if uid in active_flights and active_flights[uid]["status"] == "flying":
             active_flights[uid]["status"] = "crashed"
-            await query.message.edit_text(f"💥 **Plane Crash Ho Gaya!**\n\n📉 **Crash Multiplier:** {multiplier:.2f}x\n\n❌ Aapne cashout nahi kiya.\n💸 ₹{amt} ka nuksan hua.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Games", callback_data="play_menu")]]))
+            await query.message.edit_text(f"💥 **Crash!**\n\n📉 **At:** {multiplier:.2f}x\n❌ **Aap Haare!**\n💸 ₹{amt} kate.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]))
             del active_flights[uid]
 
     elif data == "plane_cashout":
-        if uid not in active_flights or active_flights[uid]["status"] != "flying":
-            await query.answer("❌ Game khatam!", show_alert=True); return
+        if uid not in active_flights or active_flights[uid]["status"] != "flying": await query.answer("❌ Game khatam!", show_alert=True); return
         active_flights[uid]["status"] = "cashed_out"; amt = active_flights[uid]["amt"]
         try: curr_multi = float(query.message.text.split("Multiplier:** ")[1].split("x")[0])
         except: curr_multi = 1.1
-        total_win = amt * curr_multi
-        commission = 1 if amt < 10 else 2
-        final_win = total_win - commission
-        if final_win < 0: final_win = 0
+        final_win = amt * curr_multi
         update_bal(uid, final_win)
-        await query.message.edit_text(f"✅ **Cashout Successful!**\n\n📈 **Multiplier:** {curr_multi:.2f}x\n💰 **Bet:** ₹{amt}\n💵 **Total Win:** ₹{final_win:.2f}\n*(Commission: ₹{commission} kata gaya)*", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]))
+        await query.message.edit_text(f"✅ **Cashout!**\n\n📈 **Multiplier:** {curr_multi:.2f}x\n💵 **Win:** ₹{final_win:.2f}", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]))
         del active_flights[uid]
 
-    # ---------- CHICKEN ROAD GAME ----------
+    # ---------- CHICKEN ROAD (40% WIN, 60% LOSS, MAX 2.8x) ----------
     elif data.startswith("chicken_start_"):
         amt = float(data.split("_")[2])
-        if get_bal(uid) < amt: await query.answer("❌ Balance kam hai!", show_alert=True); return
+        if get_bal(uid) < amt: await query.answer("❌ Balance kam!", show_alert=True); return
         update_bal(uid, -amt)
         
-        if random.random() < 0.70: multiplier = round(random.uniform(1.10, 1.70), 2)
-        else: multiplier = round(random.uniform(1.71, 1.80), 2)
+        if random.random() < 0.60: 
+            multiplier = round(random.uniform(1.10, 2.2), 2)
+        else: 
+            multiplier = round(random.uniform(2.2, 2.8), 2)
 
         active_chickens[uid] = {"multiplier": multiplier, "status": "running", "amt": amt}
-        await query.message.edit_text(f"🐔 **Chicken Road Par Bhag Raha Hai...**\n\n💰 **Bet:** ₹{amt}\n📈 **Current Multiplier:** 1.0x\n\nJaldi se CASHOUT dabayein warna car aa jayegi!", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💰 CASHOUT (1.0x)", callback_data="chicken_cashout")]]))
+        await query.message.edit_text(f"🐔 **Chicken Bhag Raha Hai...**\n\n💰 **Bet:** ₹{amt}\n📈 **Multiplier:** 1.0x", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💰 CASHOUT (1.0x)", callback_data="chicken_cashout")]]))
         
         curr_multi = 1.0
         while curr_multi < multiplier:
             await asyncio.sleep(0.5) 
             if uid not in active_chickens or active_chickens[uid]["status"] != "running": return 
-            curr_multi += 0.10
+            curr_multi += 0.15
             if curr_multi >= multiplier: curr_multi = multiplier; break
             if uid in active_chickens:
-                try: await query.message.edit_text(f"🐔 **Chicken Road Par Bhag Raha Hai...**\n\n💰 **Bet:** ₹{amt}\n📈 **Current Multiplier:** {curr_multi:.2f}x\n\nJaldi se CASHOUT dabayein!", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(f"💰 CASHOUT ({curr_multi:.2f}x)", callback_data="chicken_cashout")]]))
+                try: await query.message.edit_text(f"🐔 **Chicken Bhag Raha Hai...**\n\n💰 **Bet:** ₹{amt}\n📈 **Multiplier:** {curr_multi:.2f}x", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(f"💰 CASHOUT ({curr_multi:.2f}x)", callback_data="chicken_cashout")]]))
                 except: pass
-        
         if uid in active_chickens and active_chickens[uid]["status"] == "running":
             active_chickens[uid]["status"] = "crashed"
-            await query.message.edit_text(f"🚗 **Car aa gayi!**\n\n📉 **Crash Multiplier:** {multiplier:.2f}x\n\n❌ Aapne cashout nahi kiya.\n💸 ₹{amt} ka nuksan hua.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Games", callback_data="play_menu")]]))
+            await query.message.edit_text(f"🚗 **Car aa gayi!**\n\n📉 **At:** {multiplier:.2f}x\n❌ **Aap Haare!**\n💸 ₹{amt} kate.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]))
             del active_chickens[uid]
 
     elif data == "chicken_cashout":
-        if uid not in active_chickens or active_chickens[uid]["status"] != "running":
-            await query.answer("❌ Game khatam!", show_alert=True); return
+        if uid not in active_chickens or active_chickens[uid]["status"] != "running": await query.answer("❌ Game khatam!", show_alert=True); return
         active_chickens[uid]["status"] = "cashed_out"; amt = active_chickens[uid]["amt"]
         try: curr_multi = float(query.message.text.split("Multiplier:** ")[1].split("x")[0])
         except: curr_multi = 1.1
-        total_win = amt * curr_multi
-        commission = 1 if amt < 10 else 2
-        final_win = total_win - commission
-        if final_win < 0: final_win = 0
+        final_win = amt * curr_multi
         update_bal(uid, final_win)
-        await query.message.edit_text(f"✅ **Cashout Successful!**\n\n📈 **Multiplier:** {curr_multi:.2f}x\n💰 **Bet:** ₹{amt}\n💵 **Total Win:** ₹{final_win:.2f}\n*(Commission: ₹{commission} kata gaya)*", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]))
+        await query.message.edit_text(f"✅ **Cashout!**\n\n📈 **Multiplier:** {curr_multi:.2f}x\n💵 **Win:** ₹{final_win:.2f}", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]))
         del active_chickens[uid]
 
-    # ---------- DICE GAME ----------
+    # ---------- DICE (40% WIN, 60% LOSS) ----------
     elif data in ["roll_s", "roll_b"]:
         if uid not in user_states or "bet_amt" not in user_states[uid]:
             await query.answer("❌ Pehle amount chunein!", show_alert=True); return
-        
         amt = user_states[uid]["bet_amt"]
         
-        if random.random() < 0.70:
+        # 60% loss logic
+        if random.random() < 0.60:
             if data.split("_")[1] == "s": val = random.choice([4, 5, 6])
             else: val = random.choice([1, 2, 3])
         else:
@@ -431,28 +386,48 @@ async def callbacks(client, query):
         is_win = (data.split("_")[1] == ("s" if val <= 3 else "b"))
 
         if is_win:
-            commission = 1 if amt < 10 else 2
-            total_win = amt * 1.8 
-            win_amt = total_win - commission
+            win_amt = amt * 2.5
             update_bal(uid, win_amt)
-            msg = f"🏆 **Result: {val}**\n\n🎉 **{query.from_user.first_name} Jeet Gaya!**\n💰 ₹{win_amt:.2f} add hue.\n*(Commission: ₹{commission} kata gaya)*"
+            msg = f"🏆 **Dice: {val}**\n\n🎉 **{query.from_user.first_name} Jeet Gaya!**\n💰 **2.5x:** ₹{win_amt:.2f} add hue."
         else:
             update_bal(uid, -amt)
-            msg = f"❌ **Result: {val}**\n\n😔 **{query.from_user.first_name} Haar Gaya!**\n💸 ₹{amt} kate."
-
+            msg = f"❌ **Dice: {val}**\n\n😔 **{query.from_user.first_name} Haar Gaya!**\n💸 ₹{amt} kate."
         new_bal = get_bal(uid)
-        await query.message.edit_text(f"{msg}\n\n💰 **New Balance: ₹{new_bal}**", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Games", callback_data="play_menu")]]))
+        await dice_msg.reply_text(f"{msg}\n\n💰 **Balance: ₹{new_bal}**", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]))
+        if uid in user_states: del user_states[uid]
+
+    # ---------- DART (40% WIN, 60% LOSS) ----------
+    elif data in ["dart_high", "dart_low"]:
+        if uid not in user_states or "bet_amt" not in user_states[uid]:
+            await query.answer("❌ Pehle amount chunein!", show_alert=True); return
+        amt = user_states[uid]["bet_amt"]
+        
+        if random.random() < 0.60:
+            if data.split("_")[1] == "high": val = random.choice([1, 2, 3])
+            else: val = random.choice([4, 5, 6])
+        else:
+            if data.split("_")[1] == "high": val = random.choice([4, 5, 6])
+            else: val = random.choice([1, 2, 3])
+
+        is_win = (data.split("_")[1] == ("high" if val >= 4 else "low"))
+
+        if is_win:
+            win_amt = amt * 2.5
+            update_bal(uid, win_amt)
+            msg = f"🎯 **Dart: {val}**\n\n🎉 **{query.from_user.first_name} Jeet Gaya!**\n💰 **2.5x:** ₹{win_amt:.2f} add hue."
+        else:
+            update_bal(uid, -amt)
+            msg = f"❌ **Dart: {val}**\n\n😔 **{query.from_user.first_name} Haar Gaya!**\n💸 ₹{amt} kate."
+        new_bal = get_bal(uid)
+        await dart_msg.reply_text(f"{msg}\n\n💰 **Balance: ₹{new_bal}**", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]))
         if uid in user_states: del user_states[uid]
 
     elif data == "back":
         user_states.pop(uid, None)
-        bal = get_bal(uid)
-        await query.message.edit_text(f"🎲 **Betting Game**\n\n💰 Balance: ₹{bal}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(main_menu_buttons()))
+        await query.message.edit_text(f"🎲 **Betting Game**\n\n💰 Balance: ₹{get_bal(uid)}\n\nOption chunein:", reply_markup=InlineKeyboardMarkup(main_menu_buttons()))
 
     elif data == "history":
-        conn = get_db()
-        if not conn: return
-        cur = conn.cursor(); cur.execute("SELECT amount, status FROM withdraws WHERE user_id=%s ORDER BY id DESC LIMIT 5", (uid,)); history = cur.fetchall(); conn.close()
+        conn = get_db(); cur = conn.cursor(); cur.execute("SELECT amount, status FROM withdraws WHERE user_id=%s ORDER BY id DESC LIMIT 5", (uid,)); history = cur.fetchall(); conn.close()
         if not history:
             await query.message.edit_text("📜 Koi history nahi.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back")]])); return
         text = "📜 **Withdraw History:**\n\n"
@@ -461,11 +436,11 @@ async def callbacks(client, query):
 
     elif data == "deposit":
         user_states[uid] = {"action": "deposit_amount"}
-        await query.message.edit_text("💰 **Deposit**\n\nKitne rupaye add karne hain? (Sirf number type karein):")
+        await query.message.edit_text("💰 **Deposit**\n\nKitne rupaye add karne hain? (Sirf number):")
 
     elif data == "withdraw":
         bal = get_bal(uid)
-        if bal <= 0: await query.answer("❌ Balance 0 hai!", show_alert=True); return
+        if bal <= 0: await query.answer("❌ Balance 0!", show_alert=True); return
         user_states[uid] = {"action": "withdraw_amount"}
         await query.message.edit_text(f"💸 **Withdraw**\n\n💰 Balance: ₹{bal}\n\nKitne rupaye withdraw karne hain? (Sirf number):")
 
@@ -475,8 +450,6 @@ async def callbacks(client, query):
         update_bal(t_uid, amt)
         conn = get_db(); cur = conn.cursor(); cur.execute("UPDATE withdraws SET status='Success' WHERE user_id=%s AND amount=%s AND status='Pending'", (t_uid, amt)); conn.commit(); conn.close()
         await query.message.edit_text(f"✅ Approved ₹{amt} for `{t_uid}`.")
-        try: await client.send_message(t_uid, f"✅ Aapki ₹{amt} withdraw approve ho gayi!")
-        except: pass
 
     elif data.startswith("approve_") or data.startswith("reject_"):
         if uid != ADMIN_ID: return
@@ -484,17 +457,13 @@ async def callbacks(client, query):
         if action == "approve":
             update_bal(t_uid, amt)
             conn = get_db(); cur = conn.cursor(); cur.execute("UPDATE withdraws SET status='Success' WHERE user_id=%s AND amount=%s AND status='Pending'", (t_uid, abs(amt))); conn.commit(); conn.close()
-            await query.message.edit_text(f"✅ Approved! `{t_uid}` ka balance ₹{amt} badha.")
-            try: await client.send_message(t_uid, f"✅ Request approve! ₹{amt} add hue.")
-            except: pass
+            await query.message.edit_text(f"✅ Approved!")
         else:
             conn = get_db(); cur = conn.cursor(); cur.execute("UPDATE withdraws SET status='Rejected' WHERE user_id=%s AND amount=%s AND status='Pending'", (t_uid, abs(amt))); conn.commit(); conn.close()
             await query.message.edit_text(f"❌ Rejected!")
-            try: await client.send_message(t_uid, f"❌ Request reject ho gayi.")
-            except: pass
 
 # ---------- TEXT HANDLER ----------
-@app.on_message(filters.text & ~filters.command(["start", "admin", "tip", "blocktip", "btip", "tip1", "balance", "bal", "resetall"]))
+@app.on_message(filters.text & ~filters.command(["start", "admin", "tip", "blocktip", "btip", "tip1", "balance", "bal", "resetall", "reset"]))
 async def handle_text(client, message):
     uid = message.from_user.id
     text = message.text.strip()
@@ -505,7 +474,7 @@ async def handle_text(client, message):
         try:
             amt = float(text)
             if amt <= 0: await message.reply_text("❌ Amount 0 se zyada."); return
-            if amt > get_bal(uid): await message.reply_text(f"❌ Balance kam hai. Aapke paas ₹{get_bal(uid)} hai."); return
+            if amt > get_bal(uid): await message.reply_text(f"❌ Balance kam hai."); return
             
             game_type = user_states[uid].get("game", "dice")
             user_states[uid]["bet_amt"] = amt
@@ -513,37 +482,36 @@ async def handle_text(client, message):
             if game_type == "dice":
                 buttons = [[InlineKeyboardButton("🔴 Small (1-3)", callback_data="roll_s"), InlineKeyboardButton("🟢 Big (4-6)", callback_data="roll_b")], [InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]
                 text_msg = f"🎲 **Dice Bet: ₹{amt}**\n\nSmall ya Big chunein:"
+            elif game_type == "dart":
+                buttons = [[InlineKeyboardButton("🎯 Low (1-3)", callback_data="dart_low"), InlineKeyboardButton("🎯 High (4-6)", callback_data="dart_high")], [InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]
+                text_msg = f"🎯 **Dart Bet: ₹{amt}**\n\nLow ya High chunein:"
             elif game_type == "plane":
                 buttons = [[InlineKeyboardButton("✈️ Start Flight", callback_data=f"plane_start_{amt}")], [InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]
-                text_msg = f"✈️ **Air Plane Bet: ₹{amt}**\n\nFlight start karne ke liye neeche click karein. Jaldi cashout karna!"
+                text_msg = f"✈️ **Plane Bet: ₹{amt}**\n\nStart karein aur cashout karein!"
             elif game_type == "chicken":
                 buttons = [[InlineKeyboardButton("🐔 Start Running", callback_data=f"chicken_start_{amt}")], [InlineKeyboardButton("🔙 Back", callback_data="play_menu")]]
-                text_msg = f"🐔 **Chicken Road Bet: ₹{amt}**\n\nRoad cross karne ke liye click karein aur jaldi cashout karna!"
+                text_msg = f"🐔 **Chicken Bet: ₹{amt}**\n\nStart karein aur cashout karein!"
 
             await message.reply_text(text_msg, reply_markup=InlineKeyboardMarkup(buttons))
         except: await message.reply_text("❌ Galat number.")
 
     elif state == "support_ticket":
         user_mention = f"@{message.from_user.username}" if message.from_user.username else message.from_user.first_name
-        try:
-            await client.send_message(ADMIN_ID, f"🚨 **Support Ticket**\n\n👤 {user_mention}\n🆔 `{uid}`\n\n📝 {text}")
-            await message.reply_text("✅ Admin ko bhej diya. Jaldi reply karenge!")
-        except Exception as e: await message.reply_text(f"❌ Error: {e}")
-        del user_states[uid]
+        try: await client.send_message(ADMIN_ID, f"🚨 **Ticket**\n👤 {user_mention}\n🆔 `{uid}`\n📝 {text}")
+        except: pass
+        await message.reply_text("✅ Sent to Admin!"); del user_states[uid]
 
     elif state == "admin_add_bal_uid":
         try:
-            target = int(text)
-            user_states[uid] = {"action": "admin_add_bal_amt", "target": target}
-            await message.reply_text(f"User `{target}` ko kitne rupaye? (Sirf number)")
-        except: await message.reply_text("❌ Galat User ID.")
+            target = int(text); user_states[uid] = {"action": "admin_add_bal_amt", "target": target}
+            await message.reply_text(f"User `{target}` ko kitne rupaye?")
+        except: await message.reply_text("❌ Galat ID.")
 
     elif state == "admin_add_bal_amt":
         try:
             amt = float(text); target = user_states[uid]["target"]
-            update_bal(target, amt)
-            await message.reply_text(f"✅ `{target}` ko ₹{amt} de diye.")
-            try: await client.send_message(target, f"🎁 Admin ne aapko ₹{amt} diye hain.")
+            update_bal(target, amt); await message.reply_text(f"✅ `{target}` ko ₹{amt} de diye.")
+            try: await client.send_message(target, f"🎁 Admin ne ₹{amt} diye.")
             except: pass
             del user_states[uid]
         except: await message.reply_text("❌ Galat amount.")
