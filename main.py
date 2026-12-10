@@ -8,7 +8,7 @@ from aiohttp import web
 # ================= AAPKI DETAILS =================
 API_ID = 30689490
 API_HASH = "3c17e8fb46bc94d953edc04c42eba296"
-BOT_TOKEN = "8920297082:AAHL3W2TO5R9BtyuNu_LZV9aCrr26hWlc5g"
+BOT_TOKEN = "9141083018:AAEYgkAnXZE6ePn9SkykifrNhZ-SrUcLw5s"
 # =================================================
 
 bot = Client("main_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
