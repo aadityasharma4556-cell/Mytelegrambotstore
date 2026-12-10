@@ -8,7 +8,7 @@ from aiohttp import web
 # ================= AAPKI DETAILS =================
 API_ID = 36521853
 API_HASH = "81d0dd3e94f2cc91c801aa0e33534cc0"
-BOT_TOKEN = "9250297384:AAEy7tkPJjOGXUHe6noj107YKbAgkfFt0yc" # Apna poora token yahan daalein
+BOT_TOKEN = "9082699192:AAEDgbtQtYXDj5XyDSfZGTykKs8EzfkNe-o" # Apna poora token yahan daalein
 
 # =================================================
 
