@@ -4,34 +4,22 @@ from pyrogram import Client, filters
 from pyrogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery
 from pyrogram.errors import FloodWait
 from aiohttp import web
-from pymongo import MongoClient
 
 # ================= AAPKI DETAILS =================
 API_ID = 30689490
 API_HASH = "3c17e8fb46bc94d953edc04c42eba296"
-BOT_TOKEN = "9141083018:AAEYgkAnXZE6ePn9SkykifrNhZ-SrUcLw5s"
-
-# Yahan apni MongoDB ki link daalein
-MONGO_URI = "mongodb+srv://r75912093_db_user:rmXhrAoy5jCQrTs@cluster0.yc1se2v.mongodb.net/?retryWrites=true&w=majority"
+BOT_TOKEN = "8920297082:AAHL3W2TO5R9BtyuNu_LZV9aCrr26hWlc5g"
 # =================================================
 
-# MongoDB Setup
-try:
-    mongo_client = MongoClient(MONGO_URI)
-    db = mongo_client["auto_reply_bot"]
-    users_col = db["users"]
-    print("✅ MongoDB Connected!")
-except Exception as e:
-    print(f"❌ MongoDB Error: {e}")
-
-# Main Bot Client
 bot = Client("main_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
 
-# Saare active userbots ko memory me rakhne ke liye
-active_userbots = {}
+# Memory me sab kuch save karenge
+active_userbots = {} 
+user_sessions = {} # user_id: session_string
 user_states = {}
+user_replies = {} # user_id: reply_text (Default reply set karne ke liye)
 
-# --- Dummy Web Server (Render port fix) ---
+# --- Dummy Web Server (Render fix) ---
 async def web_server():
     async def handle(request):
         return web.Response(text="Bot is running!")
@@ -50,27 +38,24 @@ async def start_userbot(user_id, session_string):
         ub = Client(f"userbot_{user_id}", api_id=API_ID, api_hash=API_HASH, session_string=session_string, in_memory=True)
         await ub.start()
         
-        # Auto Reply Handler for this user
         @ub.on_message(filters.private & filters.incoming & ~filters.me)
         async def auto_reply(client: Client, message: Message):
-            # Database se reply fetch karo
-            user_data = users_col.find_one({"user_id": user_id})
-            reply_text = user_data.get("reply_text", "Main abhi busy hoon, thodi der me reply karunga.")
-            
+            reply_text = user_replies.get(user_id, "Main abhi busy hoon, thodi der me reply karunga.")
             try:
-                await asyncio.sleep(5)
+                await asyncio.sleep(3)
                 if message.from_user:
                     await message.reply_text(reply_text)
             except FloodWait as e:
                 await asyncio.sleep(e.value)
-            except Exception as e:
-                print(f"Reply Error: {e}")
+            except Exception:
+                pass
 
         active_userbots[user_id] = ub
-        print(f"✅ Userbot started for {user_id}")
+        user_sessions[user_id] = session_string
+        print(f"✅ Account Added for {user_id}")
         return True
     except Exception as e:
-        print(f"❌ Failed to start userbot {user_id}: {e}")
+        print(f"❌ Login Failed: {e}")
         return False
 
 # --- BOT COMMANDS ---
@@ -78,15 +63,12 @@ async def start_userbot(user_id, session_string):
 async def start_cmd(client: Client, message: Message):
     user_id = message.from_user.id
     
-    # Check agar user pehle se logged in hai
-    user_data = users_col.find_one({"user_id": user_id})
-    
-    if user_data and user_data.get("session_string"):
+    if user_id in active_userbots:
         keyboard = InlineKeyboardMarkup([
             [InlineKeyboardButton("📝 Set Auto Reply", callback_data="set_reply")],
             [InlineKeyboardButton("📢 Broadcast Message", callback_data="broadcast_info")]
         ])
-        await message.reply_text("**Welcome Back!**\n\nAapka account pehle se login hai. Neeche se options chunein.", reply_markup=keyboard)
+        await message.reply_text("**Welcome Back!**\n\nAapka account active hai.", reply_markup=keyboard)
     else:
         keyboard = InlineKeyboardMarkup([
             [InlineKeyboardButton("🔑 Login with Session", callback_data="login_session")]
@@ -119,16 +101,11 @@ async def input_handler(client: Client, message: Message):
         
     state = user_states[user_id]
     
-    # 1. Session String mili
     if state == "waiting_session":
         status = await message.reply_text("🔄 Account login ho raha hai...")
-        
         success = await start_userbot(user_id, text)
         if success:
-            users_col.update_one({"user_id": user_id}, {"$set": {"session_string": text}}, upsert=True)
             await status.edit_text("✅ Account successfully login ho gaya!")
-            
-            # Show menu again
             keyboard = InlineKeyboardMarkup([
                 [InlineKeyboardButton("📝 Set Auto Reply", callback_data="set_reply")],
                 [InlineKeyboardButton("📢 Broadcast Message", callback_data="broadcast_info")]
@@ -136,12 +113,10 @@ async def input_handler(client: Client, message: Message):
             await message.reply_text("Ab aap Auto-Reply set kar sakte hain ya Broadcast bhej sakte hain.", reply_markup=keyboard)
         else:
             await status.edit_text("❌ Session String galat hai ya expire ho gayi hai. Nayi string banayein.")
-            
         user_states[user_id] = None
         
-    # 2. Reply Text mila
     elif state == "waiting_reply":
-        users_col.update_one({"user_id": user_id}, {"$set": {"reply_text": text}}, upsert=True)
+        user_replies[user_id] = text
         await message.reply_text(f"✅ **Auto-Reply Set!**\n\nAb koi DM karega toh yeh jayega:\n_{text}_")
         user_states[user_id] = None
 
@@ -170,7 +145,7 @@ async def broadcast_cmd(client: Client, message: Message):
             try:
                 await ub.send_message(dialog.chat.id, msg_text)
                 count += 1
-                await asyncio.sleep(3) # 3 second delay
+                await asyncio.sleep(3) # Delay
             except FloodWait as e:
                 await asyncio.sleep(e.value)
                 await ub.send_message(dialog.chat.id, msg_text)
@@ -180,18 +155,11 @@ async def broadcast_cmd(client: Client, message: Message):
                 
     await status_msg.edit_text(f"✅ **Broadcast Complete!**\n\nBheja: `{count}`\nFail: `{failed}`")
 
-# --- STARTUP: LOAD SAVED ACCOUNTS ---
-async def load_accounts():
-    print("🔄 Purane accounts load ho rahe hain...")
-    for user in users_col.find({"session_string": {"$exists": True}}):
-        await start_userbot(user["user_id"], user["session_string"])
-
 async def main():
     print("🚀 Master Bot Start Ho Raha Hai...")
     await web_server()
     await bot.start()
-    await load_accounts() # Pehle se login accounts chalu karo
-    print("✅ Bot Ready Hai!")
+    print("✅ Bot Ready Hai! Bina MongoDB ke chal raha hai.")
     await asyncio.Event().wait()
 
 if __name__ == "__main__":
