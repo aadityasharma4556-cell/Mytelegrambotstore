@@ -3,7 +3,7 @@ import os
 from pyrogram import Client, filters
 from pyrogram.types import Message
 from pyrogram.errors import FloodWait
-from aiohttp import web  # Render ko "website" dikhane ke liye
+from aiohttp import web
 
 # ================= AAPKI DETAILS =================
 API_ID = 30689490
@@ -14,23 +14,20 @@ AUTO_REPLY_MESSAGE = "https://t.me/+Au2guVdwlS85NWI1"
 
 app = Client("my_account", api_id=API_ID, api_hash=API_HASH, session_string=SESSION_STRING, in_memory=True)
 
-# --- Dummy Web Server (Render ke port error ko fix karne ke liye) ---
 async def web_server():
     async def handle(request):
         return web.Response(text="Bot is running successfully!")
-    
     app_web = web.Application()
     app_web.router.add_get('/', handle)
     runner = web.AppRunner(app_web)
     await runner.setup()
-    # Render automatically PORT environment variable set karta hai
     port = int(os.environ.get("PORT", 8080))
     site = web.TCPSite(runner, '0.0.0.0', port)
     await site.start()
     print(f"✅ Dummy Web Server Port {port} par chalu ho gaya!")
 
-# --- Auto Reply Logic ---
-@app.on_message(filters.private & ~filters.me)
+# YAHAN CHANGE KIYA HAI (filters.incoming add kiya hai)
+@app.on_message(filters.private & filters.incoming & ~filters.me)
 async def auto_reply_handler(client: Client, message: Message):
     try:
         await asyncio.sleep(5) 
@@ -43,13 +40,12 @@ async def auto_reply_handler(client: Client, message: Message):
     except Exception as e:
         print(f"❌ Error aaya par bot chalu rahega: {e}")
 
-# --- Main Run Function ---
 async def main():
     print("🚀 Auto-Reply Bot Start Ho Raha Hai...")
-    await web_server() # Web server start karo
-    await app.start()  # Telegram bot start karo
+    await web_server()
+    await app.start()
     print("✅ Bot aur Web Server Dono Chalu Hain!")
-    await asyncio.Event().wait() # Bot ko hamesha chalne ke liye rok kar rakho
+    await asyncio.Event().wait()
 
 if __name__ == "__main__":
     asyncio.run(main())
